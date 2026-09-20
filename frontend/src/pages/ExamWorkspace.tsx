@@ -1014,7 +1014,7 @@ export default function ExamWorkspace() {
         </div>
 
         {/* Section-wise Question Palette Sidebar */}
-        <div className="w-full lg:w-1/4 bg-white dark:bg-[#111827] p-6 rounded-3xl shadow-sm border border-slate-200/80 dark:border-slate-800 lg:sticky lg:top-48 transition-colors">
+        <div className="w-full lg:w-1/4 bg-white dark:bg-[#111827] p-5 sm:p-6 rounded-3xl shadow-sm border border-slate-200/80 dark:border-slate-800 transition-colors">
           <h3 className="font-extrabold text-slate-800 dark:text-white text-base mb-4 flex items-center justify-between">
             <span>Question Palette</span>
             <span className="text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 px-3 py-1 rounded-full border border-slate-200 dark:border-slate-700">
@@ -1022,7 +1022,7 @@ export default function ExamWorkspace() {
             </span>
           </h3>
           
-          <div className="space-y-5 max-h-[60vh] overflow-y-auto pr-1">
+          <div className="space-y-5 p-1">
             {sections.map(sec => {
               const secQs = questionsBySection[sec.section_id] || [];
               if (secQs.length === 0) return null;
@@ -1032,7 +1032,7 @@ export default function ExamWorkspace() {
                   <h4 className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2 pl-1">
                     {getLocalizedSectionTitle(sec.title, lang)}
                   </h4>
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="grid grid-cols-5 sm:grid-cols-6 lg:grid-cols-4 xl:grid-cols-5 gap-2 p-1">
                     {secQs.map((q) => {
                       const idx = questions.findIndex(x => x.question_id === q.question_id);
                       let isAnswered = false;
@@ -1049,11 +1049,11 @@ export default function ExamWorkspace() {
                           key={q.question_id}
                           onClick={() => setCurrentQuestionIndex(idx)}
                           className={`w-full aspect-square rounded-xl font-black text-xs flex items-center justify-center transition-all ${
-                            isCurrent ? 'ring-4 ring-primary-300 dark:ring-primary-700 scale-105 z-10' : 'hover:scale-105'
-                          } ${
-                            isAnswered 
-                              ? 'bg-green-500 text-white shadow-sm' 
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                            isCurrent 
+                              ? 'ring-2 ring-primary-500 dark:ring-primary-400 bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 font-extrabold shadow-sm' 
+                              : isAnswered 
+                                ? 'bg-emerald-500 text-white shadow-sm hover:bg-emerald-600' 
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                           }`}
                         >
                           {idx + 1}
@@ -1068,7 +1068,7 @@ export default function ExamWorkspace() {
           
           <div className="mt-6 space-y-2 border-t border-slate-100 dark:border-slate-800 pt-4 text-xs font-bold text-slate-600 dark:text-slate-400">
             <div className="flex items-center gap-2.5">
-              <div className="w-3.5 h-3.5 rounded-md bg-green-500 shadow-sm"></div>
+              <div className="w-3.5 h-3.5 rounded-md bg-emerald-500 shadow-sm"></div>
               <span>Answered</span>
             </div>
             <div className="flex items-center gap-2.5">

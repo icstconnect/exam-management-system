@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { socket, API_BASE } from '../App';
-import { Users, Play, Unlock, UserPlus, BookOpen, Plus, AlertTriangle, ArrowLeft, Trash2, Square, Award, Download, Lock, Edit, Eye, EyeOff, X, ChevronLeft, ChevronRight, RotateCcw, Search, Shuffle, Layers, ArrowRightLeft, FileText, List, LayoutGrid, Maximize2, Loader2 } from 'lucide-react';
-import { downloadTeacherQuestionPaperPdf } from '../utils/pdfGenerator';
+import { Users, Play, Unlock, UserPlus, BookOpen, Plus, AlertTriangle, ArrowLeft, Trash2, Square, CheckSquare, Award, Download, Lock, Edit, Eye, EyeOff, X, ChevronLeft, ChevronRight, RotateCcw, Search, Shuffle, Layers, ArrowRightLeft, FileText, List, LayoutGrid, Maximize2, Loader2, Send, CheckCircle2 } from 'lucide-react';
+import { downloadTeacherQuestionPaperPdf, downloadExamScorecardPdf } from '../utils/pdfGenerator';
 
 interface StudentSession {
   session_id: string;
@@ -179,6 +179,51 @@ export default function TeacherDashboard() {
   });
   const [isUpdatingSection, setIsUpdatingSection] = useState(false);
   const [confirmDeleteSection, setConfirmDeleteSection] = useState<Section | null>(null);
+
+  // Computed Exam & Section Marks Allocation
+  const currentBuilderExam = useMemo(() => {
+    return examsList.find(e => e.exam_id === selectedExamIdBuilder);
+  }, [examsList, selectedExamIdBuilder]);
+
+  const examFullMarks = currentBuilderExam?.full_marks || 0;
+
+  const totalAssignedSectionMarks = useMemo(() => {
+    return Math.round(builderSections.reduce((sum, s) => sum + (Number(s.section_marks) || 0), 0) * 100) / 100;
+  }, [builderSections]);
+
+  const examMarksLeftToAssign = Math.round((examFullMarks - totalAssignedSectionMarks) * 100) / 100;
+
+  const [isPublishing, setIsPublishing] = useState(false);
+
+  const publishBlockReason = useMemo(() => {
+    if (!currentBuilderExam) return 'No exam selected.';
+    if (examMarksLeftToAssign > 0) {
+      return `${examMarksLeftToAssign} exam marks left to assign across sections.`;
+    }
+    if (examMarksLeftToAssign < 0) {
+      return `Assigned section marks exceed exam full marks by ${Math.abs(examMarksLeftToAssign)} marks.`;
+    }
+    if (builderSections.length === 0) {
+      return 'Please create at least one section.';
+    }
+    for (const sec of builderSections) {
+      if (!sec.questions || sec.questions.length === 0) {
+        return `Section "${sec.title}" has no questions yet.`;
+      }
+      const qMarks = Math.round((sec.questions || []).reduce((sum, q) => sum + (Number(q.marks) || 0), 0) * 100) / 100;
+      const diff = Math.round(((Number(sec.section_marks) || 0) - qMarks) * 100) / 100;
+      if (diff > 0) {
+        return `Section "${sec.title}" has ${diff} marks left to assign to questions.`;
+      }
+      if (diff < 0) {
+        return `Section "${sec.title}" questions exceed section marks by ${Math.abs(diff)} marks.`;
+      }
+    }
+    return null;
+  }, [currentBuilderExam, examMarksLeftToAssign, builderSections]);
+
+  const isFullyAssigned = publishBlockReason === null;
+
   const [activeSectionId, setActiveSectionId] = useState<string | null>(null);
   const [questionForm, setQuestionForm] = useState({ 
     text_en: '', text_bn: '', 
@@ -191,7 +236,7 @@ export default function TeacherDashboard() {
   });
   const [builderStatus, setBuilderStatus] = useState('');
   const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
-  const [isDownloadingQuestionPaper, setIsDownloadingQuestionPaper] = useState(false);
+  const [downloadingExamId, setDownloadingExamId] = useState<string | null>(null);
   const [confirmDeleteExam, setConfirmDeleteExam] = useState<Exam | null>(null);
   const [isDeletingExam, setIsDeletingExam] = useState(false);
   const [deleteExamError, setDeleteExamError] = useState('');
@@ -283,6 +328,21 @@ export default function TeacherDashboard() {
   const openRunResults = async (run: ExamRun) => {
     setSelectedRun(run);
     setRunResultsData([]);
+
+    // Restore saved practical marks for this run
+    const savedPrac = localStorage.getItem(`practical_marks_${run.run_id}`);
+    if (savedPrac) {
+      try {
+        const parsed = JSON.parse(savedPrac);
+        setPracticalMarks(parsed.marks || {});
+        if (parsed.full_marks) setPracticalFullMarks(parsed.full_marks);
+        if (parsed.included !== undefined) setIncludePractical(parsed.included);
+      } catch(e) {}
+    } else {
+      setPracticalMarks({});
+      setIncludePractical(false);
+    }
+
     try {
       const res = await fetch(`${API_BASE}/api/exam-runs/${run.run_id}/results`);
       if (res.ok) {
@@ -356,7 +416,8 @@ export default function TeacherDashboard() {
   };
 
   const handleDownloadTeacherQuestionPaper = async (exam_id: string, _exam_title: string) => {
-    setIsDownloadingQuestionPaper(true);
+    if (downloadingExamId) return;
+    setDownloadingExamId(exam_id);
     try {
       const res = await fetch(`${API_BASE}/api/exams/${exam_id}/teacher-question-paper`);
       if (!res.ok) throw new Error('Failed to fetch question paper data');
@@ -366,8 +427,134 @@ export default function TeacherDashboard() {
       console.error('Error downloading question paper:', e);
       alert('Failed to generate Teacher Question Paper.');
     } finally {
-      setIsDownloadingQuestionPaper(false);
+      setDownloadingExamId(null);
     }
+  };
+
+  const [isDownloadingScorecard, setIsDownloadingScorecard] = useState(false);
+  const [includePractical, setIncludePractical] = useState(false);
+  const [practicalFullMarks, setPracticalFullMarks] = useState<number>(100);
+  const [practicalMarks, setPracticalMarks] = useState<{ [studentId: string]: number | '' }>({});
+  const handleSetStudentPracticalMark = (studentId: string, val: string) => {
+    const numVal: number | '' = val === '' ? '' : Math.max(0, Math.min(practicalFullMarks, parseFloat(val) || 0));
+    setPracticalMarks(prev => {
+      const updated: { [studentId: string]: number | '' } = { ...prev, [studentId]: numVal };
+      if (selectedRun) {
+        localStorage.setItem(`practical_marks_${selectedRun.run_id}`, JSON.stringify({
+          included: includePractical,
+          full_marks: practicalFullMarks,
+          marks: updated
+        }));
+      }
+      return updated;
+    });
+  };
+
+  const handleToggleIncludePractical = () => {
+    const nextVal = !includePractical;
+    setIncludePractical(nextVal);
+    if (selectedRun) {
+      localStorage.setItem(`practical_marks_${selectedRun.run_id}`, JSON.stringify({
+        included: nextVal,
+        full_marks: practicalFullMarks,
+        marks: practicalMarks
+      }));
+    }
+  };
+
+  const handleSetPracticalFullMarks = (fm: number) => {
+    setPracticalFullMarks(fm);
+    if (selectedRun) {
+      localStorage.setItem(`practical_marks_${selectedRun.run_id}`, JSON.stringify({
+        included: includePractical,
+        full_marks: fm,
+        marks: practicalMarks
+      }));
+    }
+  };
+
+  const handleDownloadScorecardPdf = async () => {
+    if (!selectedRun || isDownloadingScorecard) return;
+    setIsDownloadingScorecard(true);
+    try {
+      const practicalData = includePractical && practicalFullMarks > 0 ? {
+        full_marks: practicalFullMarks,
+        student_marks: Object.fromEntries(
+          runResultsData.map(s => [s.student_id, Number(practicalMarks[s.student_id]) || 0])
+        )
+      } : undefined;
+
+      await downloadExamScorecardPdf({
+        run_name: selectedRun.exam_name,
+        exam_title: selectedRun.exam_title,
+        full_marks: selectedRun.full_marks,
+        created_at: selectedRun.created_at,
+        practical: practicalData,
+        students: runResultsData
+      });
+    } catch (e) {
+      console.error('Error downloading scorecard report PDF:', e);
+      alert('Failed to generate Scorecard Report PDF.');
+    } finally {
+      setIsDownloadingScorecard(false);
+    }
+  };
+
+  const handleExportScorecardCsv = () => {
+    if (!selectedRun || runResultsData.length === 0) return;
+    const hasPractical = includePractical && practicalFullMarks > 0;
+    const grandFullMarks = selectedRun.full_marks + (hasPractical ? practicalFullMarks : 0);
+
+    const headers = hasPractical
+      ? ['SL', 'Roll ID', 'Student Name', 'Batch', 'Theory Score', 'Theory Full Marks', 'Practical Score', 'Practical Full Marks', 'Grand Total Score', 'Grand Total Full Marks', 'Percentage', 'Status', 'Tab Violations']
+      : ['SL', 'Roll ID', 'Student Name', 'Batch', 'Score', 'Full Marks', 'Percentage', 'Status', 'Tab Violations'];
+
+    const rows = runResultsData.map((s, idx) => {
+      const rollNumber = `NYSDB01400${String(s.student_id).padStart(3, '0')}`;
+      const theory = Number(s.score) || 0;
+      const prac = hasPractical ? (Number(practicalMarks[s.student_id]) || 0) : 0;
+      const total = theory + prac;
+      const percentage = grandFullMarks > 0 ? ((total / grandFullMarks) * 100).toFixed(1) + '%' : '0%';
+
+      if (hasPractical) {
+        return [
+          idx + 1,
+          `"${rollNumber}"`,
+          `"${s.name.replace(/"/g, '""')}"`,
+          `"${(s.batch || '').replace(/"/g, '""')}"`,
+          theory,
+          selectedRun.full_marks,
+          prac,
+          practicalFullMarks,
+          total,
+          grandFullMarks,
+          `"${percentage}"`,
+          `"${s.status}"`,
+          s.tab_violation_count || 0
+        ].join(',');
+      }
+
+      return [
+        idx + 1,
+        `"${rollNumber}"`,
+        `"${s.name.replace(/"/g, '""')}"`,
+        `"${(s.batch || '').replace(/"/g, '""')}"`,
+        s.score,
+        selectedRun.full_marks,
+        `"${percentage}"`,
+        `"${s.status}"`,
+        s.tab_violation_count || 0
+      ].join(',');
+    });
+
+    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows].join('\n');
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute('download', `${selectedRun.exam_name.replace(/\s+/g, '_')}_Scorecard.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   const fetchData = async () => {
@@ -858,6 +1045,51 @@ export default function TeacherDashboard() {
     }
   };
 
+  const handlePublishExam = async (examId: string) => {
+    setIsPublishing(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/exams/${examId}/publish`, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || 'Failed to publish exam');
+      } else {
+        setBuilderStatus('🎉 Examination published successfully! It is now ready for students.');
+        setTimeout(() => setBuilderStatus(''), 5000);
+        await fetchData();
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Network error while publishing exam.');
+    } finally {
+      setIsPublishing(false);
+    }
+  };
+
+  const handleUnpublishExam = async (examId: string) => {
+    if (!confirm('Revert this exam to DRAFT status? This will allow you to edit question sets again.')) return;
+    setIsPublishing(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/exams/${examId}/unpublish`, {
+        method: 'POST'
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || 'Failed to revert exam to draft');
+      } else {
+        setBuilderStatus('Exam reverted to draft.');
+        setTimeout(() => setBuilderStatus(''), 4000);
+        await fetchData();
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Network error while reverting exam.');
+    } finally {
+      setIsPublishing(false);
+    }
+  };
+
   const handleSaveQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedExamIdBuilder || !activeSectionId) return;
@@ -872,15 +1104,24 @@ export default function TeacherDashboard() {
       payloadOptions = ['True', 'False'];
     } else if (currentSection.section_type === 'FITB') {
       const allBlanks = questionForm.fitb_blanks.filter(b => b.trim() !== '');
+      if (allBlanks.length === 0) {
+        alert('Please provide at least one correct answer for the blank(s).');
+        return;
+      }
       const allExtras = questionForm.fitb_extras.filter(b => b.trim() !== '');
       payloadOptions = [...allBlanks, ...allExtras];
       payloadAnswer = JSON.stringify(allBlanks);
     } else if (currentSection.section_type === 'MATCH') {
-      const leftItems = questionForm.match_pairs.map((p, idx) => ({ id: `L${idx + 1}`, text: p.left }));
-      const rightItems = questionForm.match_pairs.map((p, idx) => ({ id: `R${idx + 1}`, text: p.right }));
+      const validPairs = questionForm.match_pairs.filter(p => p.left.trim() !== '' && p.right.trim() !== '');
+      if (validPairs.length < 2) {
+        alert('Please provide at least two matching pairs.');
+        return;
+      }
+      const leftItems = validPairs.map((p, idx) => ({ id: `L${idx + 1}`, text: p.left }));
+      const rightItems = validPairs.map((p, idx) => ({ id: `R${idx + 1}`, text: p.right }));
       payloadOptions = { left: leftItems, right: rightItems };
       const correctMap: Record<string, string> = {};
-      questionForm.match_pairs.forEach((_, idx) => {
+      validPairs.forEach((_, idx) => {
         correctMap[`L${idx + 1}`] = `R${idx + 1}`;
       });
       payloadAnswer = JSON.stringify(correctMap);
@@ -2449,10 +2690,20 @@ export default function TeacherDashboard() {
                               <button
                                 onClick={() => handleDownloadTeacherQuestionPaper(e.exam_id, e.title)}
                                 title="Download Full Question Set with Answers (PDF)"
-                                disabled={isDownloadingQuestionPaper}
-                                className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors border border-slate-200 dark:border-slate-700"
+                                disabled={downloadingExamId !== null}
+                                className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-colors border border-slate-200 dark:border-slate-700 disabled:opacity-60"
                               >
-                                <Download size={14} /> Download Set
+                                {downloadingExamId === e.exam_id ? (
+                                  <>
+                                    <Loader2 size={14} className="animate-spin text-primary-600 dark:text-primary-400" />
+                                    <span>Generating PDF...</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Download size={14} />
+                                    <span>Download Set</span>
+                                  </>
+                                )}
                               </button>
                               <button
                                 onClick={() => setSelectedExamIdBuilder(e.exam_id)}
@@ -2536,10 +2787,20 @@ export default function TeacherDashboard() {
                         <button
                           onClick={() => handleDownloadTeacherQuestionPaper(e.exam_id, e.title)}
                           title="Download Full Question Set (PDF)"
-                          disabled={isDownloadingQuestionPaper}
-                          className="px-2.5 py-1.5 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-lg flex items-center gap-1 border border-slate-200 dark:border-slate-700 transition-colors"
+                          disabled={downloadingExamId !== null}
+                          className="px-2.5 py-1.5 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-lg flex items-center gap-1 border border-slate-200 dark:border-slate-700 transition-colors disabled:opacity-60"
                         >
-                          <Download size={13} /> PDF
+                          {downloadingExamId === e.exam_id ? (
+                            <>
+                              <Loader2 size={13} className="animate-spin text-primary-600 dark:text-primary-400" />
+                              <span>Generating...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Download size={13} />
+                              <span>PDF</span>
+                            </>
+                          )}
                         </button>
                         <button
                           onClick={() => setSelectedExamIdBuilder(e.exam_id)}
@@ -2589,22 +2850,149 @@ export default function TeacherDashboard() {
                   </span>
                 )}
 
-                <button
-                  onClick={() => {
-                    const exam = examsList.find(e => e.exam_id === selectedExamIdBuilder);
-                    if (exam) handleDownloadTeacherQuestionPaper(exam.exam_id, exam.title);
-                  }}
-                  className="bg-primary-600 hover:bg-primary-700 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 shadow-sm"
-                >
-                  <Download size={14} /> Download Question Set (PDF)
-                </button>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    onClick={() => {
+                      const exam = examsList.find(e => e.exam_id === selectedExamIdBuilder);
+                      if (exam) handleDownloadTeacherQuestionPaper(exam.exam_id, exam.title);
+                    }}
+                    disabled={downloadingExamId !== null}
+                    className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-60 text-slate-700 dark:text-slate-200 font-bold px-3.5 py-2 rounded-xl text-xs flex items-center gap-1.5 border border-slate-200 dark:border-slate-700 transition-all"
+                  >
+                    {downloadingExamId === selectedExamIdBuilder ? (
+                      <>
+                        <Loader2 size={14} className="animate-spin text-primary-600 dark:text-primary-400" />
+                        <span>Generating PDF...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Download size={14} />
+                        <span>Download Question Set (PDF)</span>
+                      </>
+                    )}
+                  </button>
+
+                  {/* Publish / Status Control */}
+                  {currentBuilderExam?.status === 'DRAFT' ? (
+                    isFullyAssigned ? (
+                      <button
+                        onClick={() => handlePublishExam(selectedExamIdBuilder!)}
+                        disabled={isPublishing}
+                        className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-black px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-emerald-600/30 transition-all cursor-pointer"
+                        title="All marks and questions are assigned! Click to publish."
+                      >
+                        {isPublishing ? (
+                          <>
+                            <Loader2 size={14} className="animate-spin text-white" />
+                            <span>Publishing...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Send size={14} />
+                            <span>Publish Exam</span>
+                          </>
+                        )}
+                      </button>
+                    ) : (
+                      <div className="relative group">
+                        <button
+                          disabled
+                          className="bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-not-allowed border border-slate-200 dark:border-slate-700"
+                        >
+                          <Send size={14} />
+                          <span>Publish Exam</span>
+                        </button>
+                        <div className="absolute right-0 top-full mt-2 hidden group-hover:block z-40 w-72 p-3 bg-slate-900 text-white text-xs font-semibold rounded-2xl shadow-xl border border-slate-700">
+                          <p className="font-extrabold text-amber-400 flex items-center gap-1.5 mb-1">
+                            <AlertTriangle size={14} /> Cannot Publish Yet
+                          </p>
+                          <p className="text-[11px] text-slate-300 leading-snug">
+                            {publishBlockReason}
+                          </p>
+                        </div>
+                      </div>
+                    )
+                  ) : currentBuilderExam?.status === 'CREATED' ? (
+                    <div className="flex items-center gap-2">
+                      <span className="bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 text-xs font-black px-3 py-1.5 rounded-xl flex items-center gap-1.5">
+                        <CheckCircle2 size={14} className="text-emerald-600 dark:text-emerald-400" />
+                        Published (Ready)
+                      </span>
+                      <button
+                        onClick={() => handleUnpublishExam(selectedExamIdBuilder!)}
+                        disabled={isPublishing}
+                        className="text-xs font-bold text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:underline px-1.5 py-1"
+                        title="Revert back to draft if you need to modify sections/questions"
+                      >
+                        Revert to Draft
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="bg-primary-50 dark:bg-primary-950/80 text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-800 text-xs font-black px-3 py-1.5 rounded-xl flex items-center gap-1.5">
+                      Status: {currentBuilderExam?.status}
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* Sections Bar */}
               <div className="bg-white dark:bg-[#111827] p-6 rounded-3xl shadow-sm border border-slate-200/80 dark:border-slate-800 transition-colors">
                 <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
-                  <h4 className="text-sm font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider">Examination Sections</h4>
+                  <div>
+                    <h4 className="text-sm font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider">Examination Sections</h4>
+                    {currentBuilderExam && (
+                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
+                        Exam Full Marks: <b className="text-slate-800 dark:text-slate-200">{examFullMarks} Marks</b>
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                      Assigned: <b className="text-slate-900 dark:text-white">{totalAssignedSectionMarks} M</b> / {examFullMarks} M
+                    </span>
+                    <span className={`text-xs font-extrabold px-3 py-1.5 rounded-xl border flex items-center gap-1.5 ${
+                      examMarksLeftToAssign === 0 
+                        ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800' 
+                        : examMarksLeftToAssign > 0 
+                          ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800' 
+                          : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800'
+                    }`}>
+                      Marks Left to Assign: <b>{examMarksLeftToAssign > 0 ? `${examMarksLeftToAssign} Marks` : examMarksLeftToAssign === 0 ? '0 Marks (Fully Assigned)' : `${Math.abs(examMarksLeftToAssign)} Marks Exceeded!`}</b>
+                    </span>
+                  </div>
                 </div>
+
+                {/* Fully Assigned & Ready to Publish Banner */}
+                {isFullyAssigned && currentBuilderExam?.status === 'DRAFT' && (
+                  <div className="mb-4 p-3.5 bg-gradient-to-r from-emerald-500/15 via-emerald-500/5 to-transparent rounded-2xl border border-emerald-300 dark:border-emerald-800 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                      <div className="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-900/80 text-emerald-600 dark:text-emerald-300 flex items-center justify-center flex-shrink-0">
+                        <CheckCircle2 size={18} />
+                      </div>
+                      <div>
+                        <p className="font-black text-sm text-emerald-900 dark:text-emerald-200">Exam Fully Assigned!</p>
+                        <p className="text-[11px] text-emerald-700 dark:text-emerald-400">All {examFullMarks} marks and question sets are completely allocated. You can now publish this exam for students.</p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => handlePublishExam(selectedExamIdBuilder!)}
+                      disabled={isPublishing}
+                      className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-black px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-emerald-600/30 transition-all flex-shrink-0 cursor-pointer"
+                    >
+                      {isPublishing ? (
+                        <>
+                          <Loader2 size={14} className="animate-spin text-white" />
+                          <span>Publishing...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Send size={14} />
+                          <span>Publish Exam Now</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
 
                 <div className="flex flex-wrap items-center gap-3 mb-6">
                   {builderSections.map(sec => {
@@ -2613,6 +3001,8 @@ export default function TeacherDashboard() {
                       ? sec.total_questions_expected 
                       : (sec.questions?.length ? sec.questions.length : 1);
                     const perQ = Math.round(((sec.section_marks || 20) / totalQ) * 100) / 100;
+                    const secQuestionsMarks = Math.round((sec.questions || []).reduce((sum, q) => sum + (Number(q.marks) || 0), 0) * 100) / 100;
+                    const secMarksLeft = Math.round(((Number(sec.section_marks) || 0) - secQuestionsMarks) * 100) / 100;
 
                     return (
                       <div
@@ -2632,7 +3022,7 @@ export default function TeacherDashboard() {
                           {sec.section_type}
                         </span>
                         <span className={`text-[11px] font-bold ${isActive ? 'text-primary-100' : 'text-slate-500 dark:text-slate-400'}`}>
-                          ({sec.section_marks} M • {perQ} M/Q)
+                          ({sec.section_marks} M • {perQ} M/Q{secMarksLeft > 0 ? ` • ${secMarksLeft} M left` : ''})
                         </span>
 
                         {/* Edit Section Details Button */}
@@ -2784,6 +3174,28 @@ export default function TeacherDashboard() {
                           ✨ <b>Auto Even Distribution:</b> All questions in this section will automatically receive <b>{editSectionForm.marks_per_question} Marks</b> each ({editSectionForm.section_marks} Marks ÷ {editSectionForm.total_questions_expected} Questions).
                         </div>
 
+                        {(() => {
+                          const otherSectionsMarks = Math.round(builderSections
+                            .filter(s => s.section_id !== editingSection?.section_id)
+                            .reduce((sum, s) => sum + (Number(s.section_marks) || 0), 0) * 100) / 100;
+                          const remainingExamMarks = Math.round((examFullMarks - otherSectionsMarks - (editSectionForm.section_marks || 0)) * 100) / 100;
+
+                          return (
+                            <div className="flex items-center justify-between px-3 py-2 bg-slate-50 dark:bg-[#1e293b]/60 rounded-xl border border-slate-200 dark:border-slate-700 text-xs">
+                              <span className="font-bold text-slate-600 dark:text-slate-400">Exam Marks Left to Assign:</span>
+                              <span className={`font-black ${
+                                remainingExamMarks === 0
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : remainingExamMarks > 0
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : 'text-rose-600 dark:text-rose-400'
+                              }`}>
+                                {remainingExamMarks > 0 ? `${remainingExamMarks} Marks Remaining` : remainingExamMarks === 0 ? '0 Marks (Exact Match)' : `${Math.abs(remainingExamMarks)} Marks Over Limit!`}
+                              </span>
+                            </div>
+                          );
+                        })()}
+
                         <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100 dark:border-slate-800">
                           <button
                             type="button"
@@ -2895,6 +3307,21 @@ export default function TeacherDashboard() {
                     = {newSectionForm.marks_per_question || 2} M / Q
                   </span>
 
+                  {examMarksLeftToAssign > 0 && examMarksLeftToAssign !== newSectionForm.section_marks && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const totalQ = newSectionForm.total_questions_expected || 1;
+                        const perQ = Math.round((examMarksLeftToAssign / totalQ) * 100) / 100;
+                        setNewSectionForm({ ...newSectionForm, section_marks: examMarksLeftToAssign, marks_per_question: perQ });
+                      }}
+                      className="text-[11px] font-bold bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 px-2.5 py-1.5 rounded-xl border border-amber-300 dark:border-amber-800 hover:bg-amber-200 dark:hover:bg-amber-900/60 transition-colors"
+                      title="Set section marks to the remaining unassigned marks of this exam"
+                    >
+                      Use Remaining ({examMarksLeftToAssign} M)
+                    </button>
+                  )}
+
                   <button
                     type="submit"
                     className="px-4 py-2 bg-slate-800 dark:bg-slate-700 hover:bg-black dark:hover:bg-slate-600 text-white font-bold text-sm rounded-xl shadow-sm transition-colors"
@@ -2917,23 +3344,50 @@ export default function TeacherDashboard() {
                         const sec = builderSections.find(s => s.section_id === activeSectionId);
                         const totalQ = sec?.total_questions_expected && sec.total_questions_expected > 0 ? sec.total_questions_expected : (sec?.questions?.length || 1);
                         const autoPerQ = sec ? Math.round(((sec.section_marks || 20) / totalQ) * 100) / 100 : 1;
+                        const secQuestionsMarks = Math.round((sec?.questions || [])
+                          .filter(q => q.question_id !== editingQuestionId)
+                          .reduce((sum, q) => sum + (Number(q.marks) || 0), 0) * 100) / 100;
+                        const secMarksLeft = Math.round(((Number(sec?.section_marks) || 0) - secQuestionsMarks) * 100) / 100;
+
                         return (
-                          <span className="text-xs font-bold bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-400 px-3 py-1 rounded-full border border-primary-100 dark:border-primary-900/60">
-                            Auto Marks: <b>{autoPerQ} M</b>/question
-                          </span>
+                          <div className="flex items-center gap-2 flex-wrap justify-end">
+                            <span className="text-xs font-bold bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-400 px-3 py-1 rounded-full border border-primary-100 dark:border-primary-900/60">
+                              Auto Marks: <b>{autoPerQ} M</b>/question
+                            </span>
+                            <span className={`text-xs font-extrabold px-3 py-1 rounded-full border ${
+                              secMarksLeft === 0 
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800' 
+                                : secMarksLeft > 0 
+                                  ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800' 
+                                  : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800'
+                            }`}>
+                              Marks Left to Assign: <b>{secMarksLeft > 0 ? `${secMarksLeft} Marks` : secMarksLeft === 0 ? '0 Marks (Section Full)' : `${Math.abs(secMarksLeft)} Marks Exceeded!`}</b>
+                            </span>
+                          </div>
                         );
                       })()}
                     </div>
 
                     <form onSubmit={handleSaveQuestion} className="space-y-4">
                       <div>
-                        <label className="block text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1">Question Text (English)</label>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="block text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider">Question Text (English)</label>
+                          {builderSections.find(s => s.section_id === activeSectionId)?.section_type === 'FITB' && (
+                            <span className="text-[11px] font-bold text-primary-600 dark:text-primary-400">
+                              Use <code className="bg-primary-50 dark:bg-primary-950/60 px-1 py-0.5 rounded font-mono">____</code> (4 underscores) for blanks
+                            </span>
+                          )}
+                        </div>
                         <textarea
                           required
                           rows={2}
                           value={questionForm.text_en}
                           onChange={(e) => setQuestionForm({ ...questionForm, text_en: e.target.value })}
-                          placeholder="e.g. Which keyword is used to inherit a class in Java?"
+                          placeholder={
+                            builderSections.find(s => s.section_id === activeSectionId)?.section_type === 'FITB'
+                              ? "e.g. Code placed inside an if-then block executes only when condition is ____."
+                              : "e.g. Which keyword is used to inherit a class in Java?"
+                          }
                           className="w-full px-3.5 py-2 bg-slate-50 dark:bg-[#1e293b]/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl text-sm font-medium focus:ring-2 focus:ring-primary-500"
                         />
                       </div>
@@ -2944,7 +3398,11 @@ export default function TeacherDashboard() {
                           rows={2}
                           value={questionForm.text_bn}
                           onChange={(e) => setQuestionForm({ ...questionForm, text_bn: e.target.value })}
-                          placeholder="বাংলা প্রশ্ন লিখুন (ঐচ্ছিক)..."
+                          placeholder={
+                            builderSections.find(s => s.section_id === activeSectionId)?.section_type === 'FITB'
+                              ? "বাংলা প্রশ্ন লিখুন, শূন্যস্থানের জন্য ____ ব্যবহার করুন (ঐচ্ছিক)..."
+                              : "বাংলা প্রশ্ন লিখুন (ঐচ্ছিক)..."
+                          }
                           className="w-full px-3.5 py-2 bg-slate-50 dark:bg-[#1e293b]/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl text-sm font-medium focus:ring-2 focus:ring-primary-500"
                         />
                       </div>
@@ -3011,29 +3469,238 @@ export default function TeacherDashboard() {
                               </div>
                             </div>
                           );
+                        } else if (sec?.section_type === 'FITB') {
+                          return (
+                            <div className="space-y-4 bg-slate-50/70 dark:bg-[#1e293b]/50 p-4 rounded-2xl border border-slate-200 dark:border-slate-700">
+                              <div>
+                                <div className="flex items-center justify-between mb-1">
+                                  <label className="block text-xs font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                                    Blank Correct Answers
+                                  </label>
+                                  <span className="text-[11px] text-primary-600 dark:text-primary-400 font-bold">
+                                    Use <code className="bg-primary-50 dark:bg-primary-950 px-1 py-0.5 rounded font-mono">____</code> in question text
+                                  </span>
+                                </div>
+                                <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+                                  Add the correct word for each blank in order (Blank 1 fills the 1st blank, Blank 2 fills the 2nd blank, etc.).
+                                </p>
+                                <div className="space-y-2">
+                                  {questionForm.fitb_blanks.map((blank, i) => (
+                                    <div key={`blank-${i}`} className="flex gap-2 items-center">
+                                      <span className="font-extrabold text-xs text-slate-500 dark:text-slate-400 w-16">
+                                        Blank {i + 1}
+                                      </span>
+                                      <input
+                                        type="text"
+                                        required
+                                        value={blank}
+                                        onChange={(e) => {
+                                          const newBlanks = [...questionForm.fitb_blanks];
+                                          newBlanks[i] = e.target.value;
+                                          setQuestionForm({ ...questionForm, fitb_blanks: newBlanks });
+                                        }}
+                                        className="flex-1 px-3 py-1.5 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl text-sm font-medium focus:ring-2 focus:ring-primary-500"
+                                        placeholder={`Correct answer for Blank ${i + 1}...`}
+                                      />
+                                      {questionForm.fitb_blanks.length > 1 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const newBlanks = questionForm.fitb_blanks.filter((_, idx) => idx !== i);
+                                            setQuestionForm({ ...questionForm, fitb_blanks: newBlanks });
+                                          }}
+                                          className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition-colors"
+                                          title="Remove Blank"
+                                        >
+                                          <Trash2 size={16} />
+                                        </button>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setQuestionForm({ ...questionForm, fitb_blanks: [...questionForm.fitb_blanks, ''] })}
+                                  className="mt-3 text-xs font-bold text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 flex items-center gap-1.5 transition-colors"
+                                >
+                                  <Plus size={14} /> Add Another Blank
+                                </button>
+                              </div>
+
+                              <div className="pt-3 border-t border-slate-200 dark:border-slate-700">
+                                <label className="block text-xs font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
+                                  Extra Distractor Options (Optional)
+                                </label>
+                                <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">
+                                  Add incorrect words to the student's word bank pool to increase difficulty.
+                                </p>
+                                <div className="space-y-2">
+                                  {questionForm.fitb_extras.map((extra, i) => (
+                                    <div key={`extra-${i}`} className="flex gap-2 items-center">
+                                      <input
+                                        type="text"
+                                        value={extra}
+                                        onChange={(e) => {
+                                          const newExtras = [...questionForm.fitb_extras];
+                                          newExtras[i] = e.target.value;
+                                          setQuestionForm({ ...questionForm, fitb_extras: newExtras });
+                                        }}
+                                        className="flex-1 px-3 py-1.5 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl text-sm font-medium focus:ring-2 focus:ring-primary-500"
+                                        placeholder={`Distractor option ${i + 1}...`}
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const newExtras = questionForm.fitb_extras.filter((_, idx) => idx !== i);
+                                          setQuestionForm({ ...questionForm, fitb_extras: newExtras });
+                                        }}
+                                        className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition-colors"
+                                        title="Remove Distractor"
+                                      >
+                                        <Trash2 size={16} />
+                                      </button>
+                                    </div>
+                                  ))}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setQuestionForm({ ...questionForm, fitb_extras: [...questionForm.fitb_extras, ''] })}
+                                  className="mt-2.5 text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 flex items-center gap-1.5 transition-colors"
+                                >
+                                  <Plus size={14} /> Add Distractor Option
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        } else if (sec?.section_type === 'MATCH') {
+                          return (
+                            <div className="space-y-3 bg-slate-50/70 dark:bg-[#1e293b]/50 p-4 rounded-2xl border border-slate-200 dark:border-slate-700">
+                              <label className="block text-xs font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
+                                Matching Pairs (Left & Right)
+                              </label>
+                              <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">
+                                Define corresponding pairs. The right side will be shuffled for students during the exam.
+                              </p>
+                              <div className="space-y-2">
+                                {(questionForm.match_pairs || []).map((pair, i) => (
+                                  <div key={`match-${i}`} className="flex gap-2 items-center">
+                                    <span className="font-extrabold text-xs text-slate-500 dark:text-slate-400 w-10">
+                                      #{i + 1}
+                                    </span>
+                                    <input
+                                      type="text"
+                                      required
+                                      value={pair.left}
+                                      onChange={(e) => {
+                                        const newPairs = [...questionForm.match_pairs];
+                                        newPairs[i] = { ...newPairs[i], left: e.target.value };
+                                        setQuestionForm({ ...questionForm, match_pairs: newPairs });
+                                      }}
+                                      className="flex-1 px-3 py-1.5 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl text-sm font-medium focus:ring-2 focus:ring-primary-500"
+                                      placeholder="Left prompt / item..."
+                                    />
+                                    <span className="text-slate-400 font-bold px-1">→</span>
+                                    <input
+                                      type="text"
+                                      required
+                                      value={pair.right}
+                                      onChange={(e) => {
+                                        const newPairs = [...questionForm.match_pairs];
+                                        newPairs[i] = { ...newPairs[i], right: e.target.value };
+                                        setQuestionForm({ ...questionForm, match_pairs: newPairs });
+                                      }}
+                                      className="flex-1 px-3 py-1.5 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl text-sm font-medium focus:ring-2 focus:ring-primary-500"
+                                      placeholder="Matching right answer..."
+                                    />
+                                    {questionForm.match_pairs.length > 2 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const newPairs = questionForm.match_pairs.filter((_, idx) => idx !== i);
+                                          setQuestionForm({ ...questionForm, match_pairs: newPairs });
+                                        }}
+                                        className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition-colors"
+                                        title="Remove Pair"
+                                      >
+                                        <Trash2 size={16} />
+                                      </button>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setQuestionForm({ ...questionForm, match_pairs: [...questionForm.match_pairs, { left: '', right: '' }] })}
+                                className="mt-2 text-xs font-bold text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 flex items-center gap-1.5 transition-colors"
+                              >
+                                <Plus size={14} /> Add Another Pair
+                              </button>
+                            </div>
+                          );
                         }
                         return null;
                       })()}
 
-                      {/* Auto Marks Indicator with Optional Override */}
-                      <div className="bg-slate-50 dark:bg-[#1e293b]/70 p-3 rounded-2xl border border-slate-200 dark:border-slate-700 flex items-center justify-between">
-                        <div>
-                          <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 block">Question Marks</span>
-                          <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                            Auto-distributed from section ({builderSections.find(s => s.section_id === activeSectionId)?.section_marks || 20} Marks total)
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="number"
-                            step="0.1"
-                            value={questionForm.marks}
-                            onChange={(e) => setQuestionForm({ ...questionForm, marks: parseFloat(e.target.value) || 1 })}
-                            className="w-20 px-2.5 py-1 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-extrabold text-primary-700 dark:text-primary-400 bg-white dark:bg-[#111827] text-center"
-                          />
-                          <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Marks</span>
-                        </div>
-                      </div>
+                      {/* Auto Marks Indicator with Marks Left to Assign */}
+                      {(() => {
+                        const sec = builderSections.find(s => s.section_id === activeSectionId);
+                        const secTotal = sec?.section_marks || 0;
+                        const assignedQMarks = Math.round((sec?.questions || [])
+                          .filter(q => q.question_id !== editingQuestionId)
+                          .reduce((sum, q) => sum + (Number(q.marks) || 0), 0) * 100) / 100;
+                        const marksLeft = Math.round((secTotal - assignedQMarks) * 100) / 100;
+
+                        return (
+                          <div className="bg-slate-50 dark:bg-[#1e293b]/70 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-2.5">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 block">Question Marks</span>
+                                <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                                  Section Total: <b>{secTotal} M</b> • Allocated: <b>{assignedQMarks} M</b>
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="number"
+                                  step="0.1"
+                                  min="0.1"
+                                  value={questionForm.marks}
+                                  onChange={(e) => setQuestionForm({ ...questionForm, marks: parseFloat(e.target.value) || 1 })}
+                                  className="w-20 px-2.5 py-1 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-extrabold text-primary-700 dark:text-primary-400 bg-white dark:bg-[#111827] text-center"
+                                />
+                                <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Marks</span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-slate-700/60 text-xs">
+                              <span className="font-bold text-slate-600 dark:text-slate-400">
+                                Marks Left to Assign in Section:
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <span className={`font-black px-2 py-0.5 rounded-lg ${
+                                  marksLeft === 0 
+                                    ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300' 
+                                    : marksLeft > 0 
+                                      ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300' 
+                                      : 'bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-300'
+                                }`}>
+                                  {marksLeft > 0 ? `${marksLeft} Marks` : marksLeft === 0 ? '0 Marks (Fully Allocated)' : `${Math.abs(marksLeft)} Marks Exceeded!`}
+                                </span>
+                                {marksLeft > 0 && marksLeft !== questionForm.marks && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setQuestionForm({ ...questionForm, marks: marksLeft })}
+                                    className="text-[11px] font-bold text-primary-600 dark:text-primary-400 hover:underline"
+                                    title="Set question marks to fill the exact remainder of this section"
+                                  >
+                                    Set to {marksLeft} M
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       <div className="flex gap-2 pt-2">
                         {editingQuestionId && (
@@ -3087,7 +3754,18 @@ export default function TeacherDashboard() {
                             )}
                             <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-200/60 dark:border-slate-800/80 text-xs">
                               <span className="text-emerald-800 dark:text-emerald-300 font-bold bg-emerald-100/80 dark:bg-emerald-950/70 px-2.5 py-0.5 rounded-full border border-emerald-300 dark:border-emerald-800">
-                                Ans: <b>{q.correct_answer}</b>
+                                Ans: <b>{(() => {
+                                  try {
+                                    const parsed = JSON.parse(q.correct_answer);
+                                    if (Array.isArray(parsed)) {
+                                      return parsed.length > 0 ? parsed.join(', ') : <span className="text-rose-500 font-normal italic">No answers set</span>;
+                                    }
+                                    if (typeof parsed === 'object' && parsed !== null) {
+                                      return Object.entries(parsed).map(([k, v]) => `${k}→${v}`).join(', ');
+                                    }
+                                  } catch(e) {}
+                                  return q.correct_answer || <span className="text-rose-500 font-normal italic">No answer set</span>;
+                                })()}</b>
                               </span>
                               <span className="text-slate-500 dark:text-slate-400 font-bold">
                                 {q.marks || 1} Mark(s)
@@ -3431,11 +4109,11 @@ export default function TeacherDashboard() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Runs List (10 per request) */}
-            <div className="bg-white dark:bg-[#111827] p-6 rounded-3xl shadow-sm border border-slate-200/80 dark:border-slate-800 h-fit space-y-4 transition-colors">
+            <div className="lg:col-span-4 xl:col-span-3 bg-white dark:bg-[#111827] p-5 rounded-3xl shadow-sm border border-slate-200/80 dark:border-slate-800 h-fit space-y-4 transition-colors">
               <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                <h4 className="text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider">Latest 10 Examination Runs</h4>
+                <h4 className="text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider">Latest 10 Runs</h4>
                 <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Total: {examRunsTotal}</span>
               </div>
 
@@ -3451,14 +4129,16 @@ export default function TeacherDashboard() {
                       <div
                         key={run.run_id}
                         onClick={() => openRunResults(run)}
-                        className={`p-4 rounded-2xl border transition-all cursor-pointer ${
+                        className={`p-3.5 rounded-2xl border transition-all cursor-pointer ${
                           isSelected
-                            ? 'border-primary-500 bg-primary-50/60 dark:bg-primary-950/40 shadow-sm'
+                            ? 'border-primary-500 bg-primary-50 dark:bg-[#172554] shadow-md ring-1 ring-primary-500/60'
                             : 'border-slate-100 dark:border-slate-800 hover:border-slate-200 dark:hover:border-slate-700 bg-white dark:bg-[#151f32] hover:bg-slate-50 dark:hover:bg-slate-800/60'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2 mb-1">
-                          <h5 className="font-extrabold text-slate-800 dark:text-white text-sm leading-snug">{run.exam_name}</h5>
+                          <h5 className={`font-extrabold text-sm leading-snug ${isSelected ? 'text-primary-950 dark:text-white' : 'text-slate-800 dark:text-white'}`}>
+                            {run.exam_name}
+                          </h5>
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
@@ -3466,15 +4146,23 @@ export default function TeacherDashboard() {
                               setDeleteRunError('');
                             }}
                             title="Delete this historical run"
-                            className="text-slate-300 dark:text-slate-600 hover:text-red-600 dark:hover:text-red-400 p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                            className="text-slate-300 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors shrink-0"
                           >
                             <Trash2 size={15} />
                           </button>
                         </div>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">{run.exam_title}</p>
+                        <p className={`text-xs font-semibold ${isSelected ? 'text-primary-700 dark:text-blue-300' : 'text-slate-500 dark:text-slate-400'}`}>
+                          {run.exam_title}
+                        </p>
                         <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-200/50 dark:border-slate-800 text-[11px] font-bold text-slate-400 dark:text-slate-500">
                           <span>{new Date(run.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
-                          <span className="text-blue-800 dark:text-cyan-300 bg-blue-100 dark:bg-cyan-950/70 px-2.5 py-0.5 rounded-full border border-blue-300 dark:border-cyan-800 font-extrabold">{run.completed_students} / {run.total_students} submitted</span>
+                          <span className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${
+                            isSelected
+                              ? 'bg-primary-100 dark:bg-blue-900/60 text-primary-800 dark:text-blue-200 border-primary-300 dark:border-blue-700'
+                              : 'text-blue-800 dark:text-cyan-300 bg-blue-100 dark:bg-cyan-950/70 border-blue-300 dark:border-cyan-800'
+                          }`}>
+                            {run.completed_students} / {run.total_students}
+                          </span>
                         </div>
                       </div>
                     );
@@ -3483,19 +4171,19 @@ export default function TeacherDashboard() {
               )}
 
               {/* Pagination Controls */}
-              <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   disabled={examRunsOffset === 0 || isRunsLoading}
                   onClick={() => {
                     const newOffset = Math.max(0, examRunsOffset - 10);
                     fetchExamRuns(newOffset, examRunsSearch);
                   }}
-                  className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-700 dark:text-slate-300 text-xs font-bold rounded-lg flex items-center gap-1 transition-colors"
+                  className="px-2.5 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-700 dark:text-slate-300 text-xs font-bold rounded-lg flex items-center gap-1 transition-colors"
                 >
-                  <ChevronLeft size={14} /> Previous
+                  <ChevronLeft size={14} /> Prev
                 </button>
                 <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-                  Page {Math.floor(examRunsOffset / 10) + 1} of {Math.max(1, Math.ceil(examRunsTotal / 10))}
+                  {Math.floor(examRunsOffset / 10) + 1} / {Math.max(1, Math.ceil(examRunsTotal / 10))}
                 </span>
                 <button
                   disabled={examRunsOffset + 10 >= examRunsTotal || isRunsLoading}
@@ -3503,69 +4191,189 @@ export default function TeacherDashboard() {
                     const newOffset = examRunsOffset + 10;
                     fetchExamRuns(newOffset, examRunsSearch);
                   }}
-                  className="px-3 py-1.5 bg-primary-600 hover:bg-primary-700 disabled:opacity-40 text-white text-xs font-bold rounded-lg flex items-center gap-1 shadow-sm transition-colors"
+                  className="px-2.5 py-1.5 bg-primary-600 hover:bg-primary-700 disabled:opacity-40 text-white text-xs font-bold rounded-lg flex items-center gap-1 shadow-sm transition-colors"
                 >
-                  Next 10 <ChevronRight size={14} />
+                  Next <ChevronRight size={14} />
                 </button>
               </div>
             </div>
 
             {/* Run Scorecard / Details View */}
-            <div className="lg:col-span-2 bg-white dark:bg-[#111827] p-6 rounded-3xl shadow-sm border border-slate-200/80 dark:border-slate-800 transition-colors">
+            <div className="lg:col-span-8 xl:col-span-9 bg-white dark:bg-[#111827] p-5 sm:p-6 rounded-3xl shadow-sm border border-slate-200/80 dark:border-slate-800 transition-colors">
               {selectedRun ? (
                 <div>
-                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4 mb-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4 mb-4">
                     <div>
-                      <span className="text-[10px] font-black uppercase tracking-wider text-primary-700 dark:text-primary-300 bg-primary-100 dark:bg-primary-950/80 px-3 py-1 rounded-full border border-primary-300 dark:border-primary-800">
-                        Attempt Scorecard
+                      <span className="text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/80 px-2.5 py-0.5 rounded-full border border-indigo-200 dark:border-indigo-800 flex items-center gap-1.5 w-fit shadow-xs">
+                        <Award size={13} className="text-indigo-600 dark:text-indigo-400" /> Attempt Scorecard
                       </span>
-                      <h3 className="text-xl font-black text-slate-800 dark:text-white mt-2">{selectedRun.exam_name}</h3>
-                      <p className="text-xs font-bold text-slate-400 dark:text-slate-500">Exam: {selectedRun.exam_title} • Full Marks: {selectedRun.full_marks}</p>
+                      <h3 className="text-lg sm:text-xl font-black text-slate-800 dark:text-white mt-1.5">{selectedRun.exam_name}</h3>
+                      <p className="text-xs font-bold text-slate-400 dark:text-slate-500">
+                        Exam: {selectedRun.exam_title} • Theory FM: {selectedRun.full_marks}
+                        {includePractical && (
+                          <span className="text-purple-600 dark:text-purple-400 font-extrabold">
+                            {' '}• Practical FM: {practicalFullMarks} • Grand Total FM: {selectedRun.full_marks + practicalFullMarks}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {/* Practical Included Toggle */}
+                      <button
+                        type="button"
+                        onClick={handleToggleIncludePractical}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all border ${
+                          includePractical
+                            ? 'bg-purple-600 text-white border-purple-600 shadow-sm'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
+                        }`}
+                        title="Toggle Practical Marks inclusion"
+                      >
+                        {includePractical ? <CheckSquare size={14} /> : <Square size={14} />}
+                        <span>Practical Included</span>
+                      </button>
+
+                      {includePractical && (
+                        <div className="flex items-center gap-1.5 bg-purple-50 dark:bg-purple-950/50 px-2.5 py-1 rounded-xl border border-purple-200 dark:border-purple-800/80 animate-fadeIn">
+                          <label className="text-[10px] font-black text-purple-800 dark:text-purple-300 whitespace-nowrap">Practical FM:</label>
+                          <input
+                            type="number"
+                            min="1"
+                            value={practicalFullMarks}
+                            onChange={(e) => handleSetPracticalFullMarks(Math.max(1, parseInt(e.target.value) || 0))}
+                            className="w-14 px-1.5 py-0.5 bg-white dark:bg-slate-900 border border-purple-300 dark:border-purple-700 rounded-lg text-xs font-black text-center text-purple-950 dark:text-white no-spinner [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          />
+                        </div>
+                      )}
+
+                      <button
+                        onClick={handleDownloadScorecardPdf}
+                        disabled={isDownloadingScorecard || runResultsData.length === 0}
+                        className="px-3.5 py-1.5 bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-sm transition-all hover:scale-105"
+                        title="Download complete attempt scorecard report with all student marks (PDF)"
+                      >
+                        {isDownloadingScorecard ? (
+                          <>
+                            <Loader2 size={14} className="animate-spin text-white" />
+                            <span>Generating...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Download size={14} />
+                            <span>Scorecard (PDF)</span>
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        onClick={handleExportScorecardCsv}
+                        disabled={runResultsData.length === 0}
+                        className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-xl flex items-center gap-1.5 border border-slate-200 dark:border-slate-700 transition-colors disabled:opacity-50"
+                        title="Export as CSV Spreadsheet"
+                      >
+                        <FileText size={14} />
+                        <span>Export CSV</span>
+                      </button>
                     </div>
                   </div>
 
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
+                  <div className="w-full overflow-hidden">
+                    <table className="w-full text-left text-xs table-auto">
                       <thead>
-                        <tr className="border-b border-slate-100 dark:border-slate-800 text-[11px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                          <th className="pb-3 px-3">Roll ID</th>
-                          <th className="pb-3 px-3">Student Name</th>
-                          <th className="pb-3 px-3">Batch</th>
-                          <th className="pb-3 px-3">Score</th>
-                          <th className="pb-3 px-3">Status</th>
-                          <th className="pb-3 px-3">Violations</th>
-                          <th className="pb-3 px-3 text-right">Answer Sheet</th>
+                        <tr className="border-b border-slate-200 dark:border-slate-800 text-[10.5px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                          <th className="py-2.5 px-2 w-12 text-center">Roll</th>
+                          <th className="py-2.5 px-3 min-w-[140px]">Student / Batch</th>
+                          <th className="py-2.5 px-2 text-center whitespace-nowrap">{includePractical ? 'Theory' : 'Score'}</th>
+                          {includePractical && (
+                            <>
+                              <th className="py-2.5 px-2 text-center text-purple-700 dark:text-purple-400 whitespace-nowrap">
+                                Practical <span className="text-[9px] text-purple-500">({practicalFullMarks})</span>
+                              </th>
+                              <th className="py-2.5 px-2 text-center whitespace-nowrap">Total</th>
+                              <th className="py-2.5 px-1.5 text-center whitespace-nowrap">%</th>
+                            </>
+                          )}
+                          <th className="py-2.5 px-2 text-center whitespace-nowrap">Status</th>
+                          <th className="py-2.5 px-1.5 text-center whitespace-nowrap" title="Tab Switch Violations">Viol.</th>
+                          <th className="py-2.5 px-2 text-right whitespace-nowrap">Sheet</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                        {runResultsData.map((res) => (
-                          <tr key={res.student_id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
-                            <td className="py-3 px-3 font-mono font-black text-slate-800 dark:text-slate-100">{res.student_id}</td>
-                            <td className="py-3 px-3 font-bold text-slate-800 dark:text-slate-100">{res.name}</td>
-                            <td className="py-3 px-3 text-xs font-bold text-slate-500 dark:text-slate-400">{res.batch}</td>
-                            <td className="py-3 px-3 font-extrabold text-primary-600 dark:text-primary-400 text-base">
-                              {res.score} / {res.full_marks}
-                            </td>
-                            <td className="py-3 px-3">
-                              <span className={`text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full border ${
-                                res.status === 'COMPLETED' 
-                                  ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700' 
-                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-300 border-slate-300 dark:border-slate-700'
-                              }`}>
-                                {res.status}
-                              </span>
-                            </td>
-                            <td className="py-3 px-3 font-bold text-slate-600 dark:text-slate-400">{res.tab_violation_count || 0}</td>
-                            <td className="py-3 px-3 text-right">
-                              <button
-                                onClick={() => openAnswerSheet(res.student_id, selectedRun.exam_id)}
-                                className="px-3 py-1 bg-primary-50 dark:bg-primary-950/60 hover:bg-primary-100 dark:hover:bg-primary-900/60 text-primary-700 dark:text-primary-400 text-xs font-bold rounded-lg transition-colors border border-primary-100 dark:border-primary-900/60"
-                              >
-                                View Sheet
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
+                        {runResultsData.map((res) => {
+                          const theoryScore = Number(res.score) || 0;
+                          const pracScore = includePractical ? (Number(practicalMarks[res.student_id]) || 0) : 0;
+                          const grandTotal = theoryScore + pracScore;
+                          const grandFM = (Number(selectedRun.full_marks) || 0) + (includePractical ? (Number(practicalFullMarks) || 0) : 0);
+                          const percentage = grandFM > 0 ? ((grandTotal / grandFM) * 100).toFixed(1) : '0';
+
+                          return (
+                            <tr key={res.student_id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                              <td className="py-2.5 px-2 font-mono font-black text-slate-700 dark:text-slate-200 text-center text-xs">
+                                {res.student_id}
+                              </td>
+                              <td className="py-2.5 px-3 min-w-[140px]">
+                                <div className="font-bold text-slate-800 dark:text-slate-100 text-xs leading-tight">
+                                  {res.name}
+                                </div>
+                                <div className="text-[10.5px] font-semibold text-slate-400 dark:text-slate-500 leading-tight mt-0.5">
+                                  {res.batch || 'Standard'}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-2 text-center font-extrabold text-primary-600 dark:text-primary-400 text-xs whitespace-nowrap">
+                                {res.score} <span className="text-[10px] text-slate-400 font-normal">/ {res.full_marks}</span>
+                              </td>
+
+                              {includePractical && (
+                                <>
+                                  <td className="py-2.5 px-2 text-center">
+                                    <div className="inline-flex items-center gap-1 justify-center">
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        max={practicalFullMarks}
+                                        value={practicalMarks[res.student_id] ?? ''}
+                                        onChange={(e) => handleSetStudentPracticalMark(res.student_id, e.target.value)}
+                                        placeholder="0"
+                                        className="w-12 px-1 py-0.5 bg-purple-50/60 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 rounded-lg text-xs font-black text-center text-purple-950 dark:text-purple-200 focus:ring-2 focus:ring-purple-500 no-spinner [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                      />
+                                      <span className="text-[10px] font-bold text-slate-400">/{practicalFullMarks}</span>
+                                    </div>
+                                  </td>
+                                  <td className="py-2.5 px-2 text-center font-black text-indigo-700 dark:text-indigo-400 text-xs whitespace-nowrap">
+                                    {Number(grandTotal).toFixed(1)} <span className="text-[10px] text-slate-400 font-normal">/ {grandFM}</span>
+                                  </td>
+                                  <td className="py-2.5 px-1.5 text-center font-black text-xs whitespace-nowrap">
+                                    <span className={parseFloat(percentage) >= 40 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}>
+                                      {percentage}%
+                                    </span>
+                                  </td>
+                                </>
+                              )}
+
+                              <td className="py-2.5 px-2 text-center whitespace-nowrap">
+                                <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full border ${
+                                  res.status === 'COMPLETED' 
+                                    ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700' 
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                                }`}>
+                                  {res.status}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-1.5 text-center font-bold text-slate-600 dark:text-slate-400 text-xs">
+                                {res.tab_violation_count || 0}
+                              </td>
+                              <td className="py-2.5 px-2 text-right whitespace-nowrap">
+                                <button
+                                  onClick={() => openAnswerSheet(res.student_id, selectedRun.exam_id)}
+                                  className="px-2.5 py-1 bg-primary-50 dark:bg-slate-800 hover:bg-primary-100 dark:hover:bg-slate-700 text-primary-700 dark:text-primary-300 text-xs font-bold rounded-lg transition-all border border-primary-200 dark:border-slate-700 shadow-xs"
+                                >
+                                  View Sheet
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

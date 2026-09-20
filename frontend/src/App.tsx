@@ -53,7 +53,7 @@ function AppContent() {
     <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-[#090d16] text-slate-800 dark:text-slate-100 font-sans selection:bg-primary-500 selection:text-white transition-colors duration-200">
       {/* Universal Header */}
       <header className="bg-white/95 dark:bg-[#0f172a]/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 sticky top-0 z-50 transition-colors shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-3 group">
             {/* Logo */}
             <img src="/logo.jpg" alt="Institute Logo" className="w-10 h-10 object-contain rounded-xl shadow-sm border border-slate-200 dark:border-slate-700" />
@@ -74,7 +74,7 @@ function AppContent() {
       </header>
 
       {/* Main Content Route */}
-      <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+      <main className="flex-1 max-w-[1600px] mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
         <Routes>
           <Route path="/" element={<Login />} />
           <Route path="/exam/:session_id" element={<ExamWorkspace />} />
@@ -84,7 +84,7 @@ function AppContent() {
 
       {/* Universal Footer */}
       <footer className="bg-white/80 dark:bg-[#0f172a]/80 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 py-4 mt-auto transition-colors">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold gap-2">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-semibold gap-2">
           <span>⚡ Institute of Computer Science and Technology (ICST) Examination Portal</span>
           <span>Bilingual Evaluation & Live Invigilation System</span>
         </div>

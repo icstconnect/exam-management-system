@@ -455,13 +455,57 @@ app.post('/api/exams/:id/publish', async (req, res) => {
     if (examRes.rows.length === 0) return res.status(404).json({ error: 'Exam not found' });
     const exam = examRes.rows[0];
     
-    if (exam.status !== 'DRAFT') return res.status(400).json({ error: 'Exam is not a draft' });
+    if (exam.status !== 'DRAFT') return res.status(400).json({ error: 'Exam is not in draft status' });
+
+    // Validate sections and question marks allocation
+    const sectionsRes = await pool.query("SELECT * FROM exam_sections WHERE exam_id = $1", [exam_id]);
+    if (sectionsRes.rows.length === 0) {
+      return res.status(400).json({ error: 'Cannot publish exam: No sections have been created.' });
+    }
+
+    const totalSectionMarks = sectionsRes.rows.reduce((sum, s) => sum + (Number(s.section_marks) || 0), 0);
+    if (totalSectionMarks !== Number(exam.full_marks)) {
+      return res.status(400).json({ 
+        error: `Cannot publish: Total section marks (${totalSectionMarks} M) must equal exam full marks (${exam.full_marks} M).` 
+      });
+    }
+
+    const questionsRes = await pool.query("SELECT section_id, marks FROM questions WHERE exam_id = $1", [exam_id]);
+    for (const sec of sectionsRes.rows) {
+      const secQs = questionsRes.rows.filter(q => q.section_id === sec.section_id);
+      if (secQs.length === 0) {
+        return res.status(400).json({ error: `Cannot publish: Section "${sec.title}" has no questions.` });
+      }
+      const secQMarks = secQs.reduce((sum, q) => sum + (Number(q.marks) || 0), 0);
+      if (secQMarks !== Number(sec.section_marks)) {
+        return res.status(400).json({ 
+          error: `Cannot publish: Section "${sec.title}" questions total ${secQMarks} marks, expected ${sec.section_marks} marks.` 
+        });
+      }
+    }
 
     await pool.query("UPDATE exams SET status = 'CREATED' WHERE exam_id = $1", [exam_id]);
-    res.json({ success: true });
+    res.json({ success: true, message: 'Exam published successfully' });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to publish exam' });
+  }
+});
+
+app.post('/api/exams/:id/unpublish', async (req, res) => {
+  try {
+    const exam_id = req.params.id;
+    const examRes = await pool.query("SELECT * FROM exams WHERE exam_id = $1", [exam_id]);
+    if (examRes.rows.length === 0) return res.status(404).json({ error: 'Exam not found' });
+    const exam = examRes.rows[0];
+    
+    if (exam.status !== 'CREATED') return res.status(400).json({ error: 'Only CREATED exams can be reverted to draft' });
+
+    await pool.query("UPDATE exams SET status = 'DRAFT' WHERE exam_id = $1", [exam_id]);
+    res.json({ success: true, message: 'Exam reverted to draft' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to unpublish exam' });
   }
 });
 
