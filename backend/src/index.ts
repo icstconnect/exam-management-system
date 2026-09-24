@@ -1682,17 +1682,36 @@ io.on('connection', (socket: Socket) => {
             is_correct = correctArr.every((val, index) => val === selectedArr[index]);
           }
         } catch(e) {}
+        awarded_marks = is_correct ? qMarks : 0;
       } else if (qRes.rows[0]?.question_type === 'MATCH') {
         try {
-          const correctMap = JSON.parse(correctStr);
-          const selectedMap = JSON.parse(selected_option);
-          is_correct = Object.keys(correctMap).every(k => correctMap[k] === selectedMap[k]);
-        } catch(e) {}
+          const correctMap: Record<string, string> = typeof correctStr === 'string' ? JSON.parse(correctStr) : correctStr;
+          const selectedMap: Record<string, string> = typeof selected_option === 'string' ? JSON.parse(selected_option) : selected_option;
+          const keys = Object.keys(correctMap || {});
+          const totalPairs = keys.length;
+          let correctCount = 0;
+
+          if (totalPairs > 0 && typeof selectedMap === 'object' && selectedMap !== null) {
+            keys.forEach(k => {
+              if (selectedMap[k] !== undefined && String(correctMap[k]).trim() === String(selectedMap[k]).trim()) {
+                correctCount++;
+              }
+            });
+            is_correct = (correctCount === totalPairs);
+            const rawScore = (correctCount / totalPairs) * qMarks;
+            awarded_marks = Math.round(rawScore * 100) / 100;
+          } else {
+            is_correct = false;
+            awarded_marks = 0;
+          }
+        } catch(e) {
+          is_correct = false;
+          awarded_marks = 0;
+        }
       } else {
         is_correct = (selected_option || '').trim() === (correctStr || '').trim();
+        awarded_marks = is_correct ? qMarks : 0;
       }
-
-      awarded_marks = is_correct ? qMarks : 0;
 
       await pool.query(`
         INSERT INTO student_responses (session_id, question_id, selected_option, is_correct, awarded_marks)
@@ -2142,9 +2161,69 @@ io.on('connection', (socket: Socket) => {
 
 });
 
+// Rescore existing Left-Right Matching question responses to ensure partial marks are properly credited
+async function rescoreMatchResponses() {
+  try {
+    const res = await pool.query(`
+      SELECT sr.session_id, sr.question_id, sr.selected_option, sr.is_correct, sr.awarded_marks, q.marks, q.correct_answer 
+      FROM student_responses sr 
+      JOIN questions q ON sr.question_id = q.question_id 
+      WHERE q.question_type = 'MATCH'
+    `);
+    
+    for (const row of res.rows) {
+      if (!row.selected_option || !row.correct_answer) continue;
+      try {
+        const correctMap: Record<string, string> = typeof row.correct_answer === 'string' ? JSON.parse(row.correct_answer) : row.correct_answer;
+        const selectedMap: Record<string, string> = typeof row.selected_option === 'string' ? JSON.parse(row.selected_option) : row.selected_option;
+        const keys = Object.keys(correctMap || {});
+        const totalPairs = keys.length;
+        if (totalPairs === 0) continue;
+        
+        let correctCount = 0;
+        keys.forEach(k => {
+          if (selectedMap[k] !== undefined && String(correctMap[k]).trim() === String(selectedMap[k]).trim()) {
+            correctCount++;
+          }
+        });
+        
+        const qMarks = Number(row.marks) || 0;
+        const isCorrect = (correctCount === totalPairs);
+        const newAwarded = Math.round(((correctCount / totalPairs) * qMarks) * 100) / 100;
+
+        if (Number(row.awarded_marks) !== newAwarded || row.is_correct !== isCorrect) {
+          console.log(`[Rescore] MATCH response updated for session ${row.session_id}, question ${row.question_id}: awarded_marks ${row.awarded_marks} -> ${newAwarded} (${correctCount}/${totalPairs} pairs)`);
+          await pool.query(
+            "UPDATE student_responses SET is_correct = $1, awarded_marks = $2 WHERE session_id = $3 AND question_id = $4",
+            [isCorrect, newAwarded, row.session_id, row.question_id]
+          );
+          
+          // Recalculate session total score
+          const scoreRes = await pool.query(
+            "SELECT COALESCE(SUM(awarded_marks), 0) as total_score FROM student_responses WHERE session_id = $1",
+            [row.session_id]
+          );
+          const currentScore = scoreRes.rows[0]?.total_score || 0;
+          await pool.query(
+            "UPDATE exam_sessions SET score = $1 WHERE session_id = $2",
+            [currentScore, row.session_id]
+          );
+        }
+      } catch (err) {
+        console.error('Error parsing match response for rescore:', err);
+      }
+    }
+  } catch (err) {
+    console.error('Error during rescoreMatchResponses:', err);
+  }
+}
+
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`Server listening on http://0.0.0.0:${PORT} (LAN ready)`);
   
+  // Auto-rescore existing MATCH questions on startup to apply partial scoring
+  rescoreMatchResponses();
+
   // Auto-recover any active running exam timers upon server startup
   pool.query("SELECT exam_id, global_seconds_left, duration_minutes FROM exams WHERE status = 'STARTED'").then(res => {
     for (const ex of res.rows) {

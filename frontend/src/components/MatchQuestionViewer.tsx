@@ -1,4 +1,4 @@
-import React, { useState, useRef, useLayoutEffect, useEffect } from 'react';
+import React, { useState, useRef, useLayoutEffect, useEffect, useMemo } from 'react';
 
 // Define types based on what ExamWorkspace provides
 interface MatchQuestionViewerProps {
@@ -7,6 +7,7 @@ interface MatchQuestionViewerProps {
   onMappingChange: (questionId: string, newMappingStr: string) => void;
   lang: string;
   uiText: any;
+  sessionId?: string;
 }
 
 interface LineCoordinates {
@@ -167,7 +168,8 @@ export const MatchQuestionViewer: React.FC<MatchQuestionViewerProps> = ({
   mapping,
   onMappingChange,
   lang,
-  uiText
+  uiText,
+  sessionId
 }) => {
   let options: any = { left: [], right: [] };
   try {
@@ -175,7 +177,46 @@ export const MatchQuestionViewer: React.FC<MatchQuestionViewerProps> = ({
   } catch (e) {}
 
   const leftCol: any[] = options.left || [];
-  const rightCol: any[] = options.right || [];
+  const rawRightCol: any[] = options.right || [];
+
+  // Deterministically randomize the right column per student session & question
+  const rightCol: any[] = useMemo(() => {
+    if (!rawRightCol || rawRightCol.length <= 1) return rawRightCol || [];
+
+    const seedStr = `${sessionId || 'session'}_${question.question_id || 'q'}_match_right`;
+    let h = 0x811c9dc5;
+    for (let i = 0; i < seedStr.length; i++) {
+      h ^= seedStr.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    const rng = () => {
+      h = Math.imul(h ^ (h >>> 16), 2246822507);
+      h = Math.imul(h ^ (h >>> 13), 3266489909);
+      h ^= h >>> 16;
+      return (h >>> 0) / 4294967296;
+    };
+
+    const shuffled = [...rawRightCol];
+    // Fisher-Yates shuffle
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+
+    // Ensure it's not identical to the original order when length > 1
+    const isIdentical = shuffled.every((item, idx) => {
+      const origKey = typeof rawRightCol[idx] === 'object' && rawRightCol[idx] !== null ? rawRightCol[idx].id : rawRightCol[idx];
+      const newKey = typeof item === 'object' && item !== null ? item.id : item;
+      return origKey === newKey;
+    });
+
+    if (isIdentical && shuffled.length > 1) {
+      const first = shuffled.shift()!;
+      shuffled.push(first);
+    }
+
+    return shuffled;
+  }, [question.question_id, question.options_json, rawRightCol, sessionId]);
 
   const [activeMatchLeft, setActiveMatchLeft] = useState<string | null>(null);
   const [lines, setLines] = useState<LineCoordinates[]>([]);
@@ -456,7 +497,7 @@ export const MatchQuestionViewer: React.FC<MatchQuestionViewerProps> = ({
                     <span className={`inline-flex items-center justify-center w-6 h-6 rounded-lg text-xs font-black flex-shrink-0 mt-0.5 ${
                       isMatched && matchedStyle
                         ? `${matchedStyle.badgeBg} ${matchedStyle.badgeText}` 
-                        : 'bg-slate-100 text-slate-700'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
                     }`}>
                       {String.fromCharCode(65 + idx)}
                     </span>

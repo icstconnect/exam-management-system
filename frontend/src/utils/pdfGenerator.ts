@@ -280,9 +280,18 @@ export async function downloadTeacherQuestionPaperPdf(data: {
             </div>
           `;
         } else if (q.question_type === 'MATCH') {
+          let matchDisplay = '(None)';
+          try {
+            const parsed = typeof q.correct_answer === 'string' ? JSON.parse(q.correct_answer) : q.correct_answer;
+            if (parsed && typeof parsed === 'object') {
+              matchDisplay = Object.entries(parsed).map(([l, r]) => `${l} → ${r}`).join('  |  ');
+            }
+          } catch (e) {
+            matchDisplay = q.correct_answer || '(None)';
+          }
           optionsHtml = `
             <div style="margin-top: 4px; margin-left: 16px; padding: 4px 8px; background-color: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 5px; font-size: 11px; color: #047857; font-weight: 700;">
-              <b>Correct Matching:</b> ${escapeHtml(q.correct_answer || '(None)')}
+              <b>Correct Matching:</b> ${escapeHtml(matchDisplay)}
             </div>
           `;
         }
@@ -510,9 +519,18 @@ export async function downloadStudentQuestionPaperPdf(data: {
           </div>
         `;
       } else if (q.question_type === 'MATCH') {
+        let matchDisplay = '(No match)';
+        try {
+          const parsed = typeof q.student_answer === 'string' ? JSON.parse(q.student_answer) : q.student_answer;
+          if (parsed && typeof parsed === 'object') {
+            matchDisplay = Object.entries(parsed).map(([l, r]) => `${l} → ${r}`).join('  |  ');
+          }
+        } catch (e) {
+          matchDisplay = q.student_answer || '(No match)';
+        }
         optionsHtml = `
           <div style="margin-top: 4px; margin-left: 16px; padding: 4px 8px; background-color: #eff6ff; border: 1.5px solid #3b82f6; border-radius: 5px; font-size: 11px; color: #1d4ed8; font-weight: 700;">
-            <b>Your Matching Pairs:</b> ${escapeHtml(q.student_answer || '(No match)')}
+            <b>Your Matching Pairs:</b> ${escapeHtml(matchDisplay)}
           </div>
         `;
       }

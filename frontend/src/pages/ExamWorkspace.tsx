@@ -506,9 +506,9 @@ export default function ExamWorkspace() {
                   onClick={() => setActiveBlank({ qId: q.question_id, bIdx: idx })}
                   className={`min-w-[140px] px-4 py-1.5 pb-2 border-b-4 rounded-t-lg transition-all text-center text-lg font-bold shadow-sm ${
                     isActive 
-                      ? 'border-primary-500 bg-primary-100 dark:bg-primary-950/80 text-primary-800 dark:text-primary-200 ring-2 ring-primary-300 dark:ring-primary-600 ring-offset-2' 
+                      ? 'border-blue-600 bg-blue-600 text-white ring-2 ring-blue-400 ring-offset-2 ring-offset-white dark:ring-offset-slate-900 shadow-md' 
                       : assignedOpt 
-                        ? 'border-slate-400 dark:border-slate-600 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-700 hover:border-slate-500' 
+                        ? 'border-blue-400 dark:border-blue-500 bg-blue-50 dark:bg-blue-950/60 text-blue-900 dark:text-blue-200 hover:bg-blue-100 dark:hover:bg-blue-900/60' 
                         : 'border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-700 hover:border-slate-400 border-dashed'
                   }`}
                 >
@@ -938,6 +938,7 @@ export default function ExamWorkspace() {
                         onMappingChange={(qId, mappingStr) => handleAnswerSelect(qId, mappingStr)}
                         lang={lang}
                         uiText={UI_TEXT}
+                        sessionId={session_id}
                       />
                     ) : (
                       <>
@@ -967,11 +968,11 @@ export default function ExamWorkspace() {
                                   onClick={() => handleAnswerSelect(currentQuestion.question_id, optionId)}
                                   className={`text-left px-6 py-5 rounded-2xl border-2 font-bold transition-all transform hover:scale-[1.01] ${
                                     isSelected 
-                                      ? 'border-primary-500 bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 shadow-sm' 
-                                      : 'border-slate-200 dark:border-slate-700/80 hover:border-primary-300 dark:hover:border-primary-600 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300 bg-white dark:bg-[#151f32]'
+                                      ? 'border-blue-600 bg-blue-600 text-white shadow-lg shadow-blue-500/25 ring-2 ring-blue-400/40' 
+                                      : 'border-slate-200 dark:border-slate-700/80 hover:border-blue-400 dark:hover:border-blue-500 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300 bg-white dark:bg-[#151f32]'
                                   }`}
                                 >
-                                  <span className="inline-block w-6 font-black text-slate-400 dark:text-slate-500">{String.fromCharCode(65 + optIdx)}.</span>
+                                  <span className={`inline-block w-6 font-black ${isSelected ? 'text-blue-100' : 'text-slate-400 dark:text-slate-500'}`}>{String.fromCharCode(65 + optIdx)}.</span>
                                   {currentQuestion.question_type === 'TF' ? (lang === 'bn' ? (optionText === 'True' ? 'সত্য' : 'মিথ্যা') : optionText) : cleanMathDollars(optionText)}
                                 </button>
                               );
@@ -1048,15 +1049,18 @@ export default function ExamWorkspace() {
                         <button
                           key={q.question_id}
                           onClick={() => setCurrentQuestionIndex(idx)}
-                          className={`w-full aspect-square rounded-xl font-black text-xs flex items-center justify-center transition-all ${
+                          className={`w-full aspect-square rounded-xl font-black text-xs flex items-center justify-center transition-all relative ${
                             isCurrent 
-                              ? 'ring-2 ring-primary-500 dark:ring-primary-400 bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-300 font-extrabold shadow-sm' 
+                              ? 'bg-blue-600 text-white font-extrabold shadow-md ring-2 ring-blue-400 dark:ring-blue-300 ring-offset-2 ring-offset-white dark:ring-offset-[#111827]' 
                               : isAnswered 
                                 ? 'bg-emerald-500 text-white shadow-sm hover:bg-emerald-600' 
                                 : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                           }`}
                         >
                           {idx + 1}
+                          {isCurrent && isAnswered && (
+                            <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-emerald-300"></span>
+                          )}
                         </button>
                       );
                     })}
@@ -1067,6 +1071,10 @@ export default function ExamWorkspace() {
           </div>
           
           <div className="mt-6 space-y-2 border-t border-slate-100 dark:border-slate-800 pt-4 text-xs font-bold text-slate-600 dark:text-slate-400">
+            <div className="flex items-center gap-2.5">
+              <div className="w-3.5 h-3.5 rounded-md bg-blue-600 ring-2 ring-blue-400 shadow-sm"></div>
+              <span>Current Question</span>
+            </div>
             <div className="flex items-center gap-2.5">
               <div className="w-3.5 h-3.5 rounded-md bg-emerald-500 shadow-sm"></div>
               <span>Answered</span>

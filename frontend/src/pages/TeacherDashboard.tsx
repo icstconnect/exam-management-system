@@ -1394,15 +1394,58 @@ export default function TeacherDashboard() {
       try {
         const parsed = typeof rawVal === 'string' ? JSON.parse(rawVal) : rawVal;
         if (typeof parsed === 'object' && parsed !== null && Object.keys(parsed).length > 0) {
+          let correctMap: Record<string, string> = {};
+          try {
+            correctMap = typeof qa.correct_answer === 'string' ? JSON.parse(qa.correct_answer) : (qa.correct_answer || {});
+          } catch(e) {}
+
+          let leftLabels: Record<string, string> = {};
+          let rightLabels: Record<string, string> = {};
+          try {
+            const opts = typeof qa.options_json === 'string' ? JSON.parse(qa.options_json) : (qa.options_json || {});
+            if (Array.isArray(opts?.left)) {
+              opts.left.forEach((item: any) => { if (item?.id) leftLabels[item.id] = item.text || item.id; });
+            }
+            if (Array.isArray(opts?.right)) {
+              opts.right.forEach((item: any) => { if (item?.id) rightLabels[item.id] = item.text || item.id; });
+            }
+          } catch(e) {}
+
           return (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-1.5">
-              {Object.entries(parsed).map(([left, right], pIdx) => (
-                <div key={pIdx} className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 break-words ${isCorrectVal ? 'bg-emerald-50/90 border-emerald-200 text-emerald-950' : 'bg-slate-100 border-slate-200 text-slate-800'}`}>
-                  <span className="font-extrabold text-blue-900 break-words">{String(left)}</span>
-                  <span className="text-slate-400 font-black">➔</span>
-                  <span className="font-extrabold text-purple-900 break-words">{String(right)}</span>
-                </div>
-              ))}
+              {Object.entries(parsed).map(([left, right], pIdx) => {
+                const isPairCorrect = isCorrectVal === true || (correctMap[left] !== undefined && String(correctMap[left]).trim() === String(right).trim());
+                const lText = leftLabels[left] && leftLabels[left] !== left ? `${left} (${leftLabels[left]})` : String(left);
+                const rText = rightLabels[right as string] && rightLabels[right as string] !== right ? `${right} (${rightLabels[right as string]})` : String(right);
+
+                return (
+                  <div 
+                    key={pIdx} 
+                    className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 break-words transition-colors ${
+                      isCorrectVal 
+                        ? 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-950 dark:text-emerald-200' 
+                        : isPairCorrect 
+                        ? 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-950 dark:text-emerald-200 ring-1 ring-emerald-400/30'
+                        : 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900 text-rose-950 dark:text-rose-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                      <span className="font-extrabold text-blue-900 dark:text-blue-300 break-words">{lText}</span>
+                      <span className="text-slate-400 font-black">➔</span>
+                      <span className="font-extrabold text-purple-900 dark:text-purple-300 break-words">{rText}</span>
+                    </div>
+                    {!isCorrectVal && (
+                      <span className={`text-[10px] font-black px-1.5 py-0.5 rounded-md flex-shrink-0 flex items-center gap-0.5 ${
+                        isPairCorrect 
+                          ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300' 
+                          : 'bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300'
+                      }`}>
+                        {isPairCorrect ? '✓ Correct' : '✗ Incorrect'}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           );
         }
@@ -4477,6 +4520,10 @@ export default function TeacherDashboard() {
               ) : (
                 answerSheetData.answers.map((qa: any, idx: number) => {
                   const isCorrect = qa.is_correct;
+                  const awarded = qa.awarded_marks !== null && qa.awarded_marks !== undefined ? Number(qa.awarded_marks) : (isCorrect ? Number(qa.marks) : 0);
+                  const maxMarks = Number(qa.marks) || 0;
+                  const isFull = isCorrect || (maxMarks > 0 && awarded >= maxMarks);
+                  const isPartial = !isFull && awarded > 0;
                   return (
                     <div key={qa.question_id} className="p-4 rounded-2xl border border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-[#151f32] break-words">
                       <div className="flex items-start justify-between gap-3 mb-2">
@@ -4491,9 +4538,13 @@ export default function TeacherDashboard() {
                           )}
                         </div>
                         <span className={`text-xs font-black px-2.5 py-0.5 rounded-full flex-shrink-0 ${
-                          isCorrect ? 'bg-green-100 dark:bg-green-950/60 text-green-700 dark:text-green-400 border border-green-200 dark:border-green-800' : 'bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800'
+                          isFull 
+                            ? 'bg-green-100 dark:bg-green-950/60 text-green-700 dark:text-green-400 border border-green-200 dark:border-green-800' 
+                            : isPartial 
+                            ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800' 
+                            : 'bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800'
                         }`}>
-                          {isCorrect ? `+${qa.awarded_marks || qa.marks} Marks` : '0 Marks'}
+                          {isFull ? `+${awarded} Marks` : isPartial ? `+${awarded} / ${maxMarks} Marks (Partial)` : '0 Marks'}
                         </span>
                       </div>
 
@@ -4501,7 +4552,7 @@ export default function TeacherDashboard() {
                         <div>
                           <span className="font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px] block mb-0.5">Student Submitted Answer:</span>
                           <div className="text-slate-800 dark:text-slate-200">
-                            {renderAnswerContent(qa, qa.student_answer, isCorrect)}
+                            {renderAnswerContent(qa, qa.student_answer, isFull)}
                           </div>
                         </div>
                         <div>
