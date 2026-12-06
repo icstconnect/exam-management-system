@@ -60,6 +60,7 @@ Last Updated: 2026-12-06
 - `seed_dita_exam.js` — DITA with AI Half Yearly Examination
 - `seed_java_exam.js` — Java Question Set
 - `seed_html_css_practice_exam.js` — 25-mark bilingual HTML & CSS Practice Set (`V,VI Batch 1`), includes `assertNoAnswerLeaks` validation.
+- `seed_python_practice_exam.js` — 25-mark bilingual Python Practical Quiz (Up to If-Else Logic) assigned to `JDX IX,X` and `VIII,IX Batch - 1`, includes `assertNoAnswerLeaks` validation.
 
 ## 5. Installed Skills & Tooling
 - **Unslop Skill:** `.agents/skills/unslop/SKILL.md` (and global `C:/Users/icstc/.gemini/config/skills/unslop/SKILL.md`), using root `playwright` dev dependency + Chromium (`C:\Users\icstc\AppData\Local\ms-playwright\chromium-1255`). Note: `ffmpeg` is not yet on system `PATH` for `.mp4` story export.
