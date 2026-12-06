@@ -353,44 +353,43 @@ export const MatchQuestionViewer: React.FC<MatchQuestionViewerProps> = ({
             fill="none"
             strokeLinecap="round"
             filter="url(#line-shadow)"
-            className="transition-all duration-300 animate-[draw_0.4s_ease-out_forwards]"
+            className="transition-[stroke,opacity] duration-200"
           />
         ))}
 
-        {/* Draw active connecting pulse dot */}
+        {/* Draw active connecting dot */}
         {activeMatchLeft && leftRefs.current[activeMatchLeft] && containerRef.current && (
           <circle
             cx={leftRefs.current[activeMatchLeft]!.getBoundingClientRect().right - containerRef.current.getBoundingClientRect().left}
             cy={leftRefs.current[activeMatchLeft]!.getBoundingClientRect().top + leftRefs.current[activeMatchLeft]!.getBoundingClientRect().height / 2 - containerRef.current.getBoundingClientRect().top}
-            r="7"
-            fill="#3b82f6" 
-            className="animate-ping"
+            r="6"
+            fill="#2563eb"
           />
         )}
       </svg>
 
-      <p className="text-sm text-slate-500 mb-6 font-bold text-center">
+      <p className="text-sm text-neutral-500 dark:text-[#a1a1a6] mb-5 font-medium text-center">
         {lang === 'bn' ? uiText.bn.clickLeftRight : uiText.en.clickLeftRight}
       </p>
 
       {/* Column Headers */}
       <div className="grid grid-cols-2 gap-12 sm:gap-24 relative z-10 px-2 mb-3">
-        <div className="flex items-center justify-between px-3.5 py-2 bg-slate-100/90 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xs">
-          <span className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-primary-600"></span>
+        <div className="flex items-center justify-between px-3.5 py-2 bg-neutral-100 dark:bg-[#232325] border border-neutral-200 dark:border-white/[0.08] rounded-lg">
+          <span className="text-xs font-medium text-neutral-800 dark:text-[#ededed] flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-blue-600"></span>
             {lang === 'bn' ? 'বাম কলাম (কলাম ক)' : 'Column A'}
           </span>
-          <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-[#111827] px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700">
-            {Object.keys(mapping).length}/{leftCol.length} {lang === 'bn' ? 'মিলিত' : 'Matched'}
+          <span className="text-[11px] font-medium text-neutral-600 dark:text-[#a1a1a6] tabular-nums">
+            {Object.keys(mapping).length}/{leftCol.length} {lang === 'bn' ? 'মিলিত' : 'matched'}
           </span>
         </div>
-        <div className="flex items-center justify-between px-3.5 py-2 bg-slate-100/90 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xs">
-          <span className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-purple-600"></span>
+        <div className="flex items-center justify-between px-3.5 py-2 bg-neutral-100 dark:bg-[#232325] border border-neutral-200 dark:border-white/[0.08] rounded-lg">
+          <span className="text-xs font-medium text-neutral-800 dark:text-[#ededed] flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-neutral-500"></span>
             {lang === 'bn' ? 'ডান কলাম (কলাম খ)' : 'Column B'}
           </span>
-          <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300 bg-white dark:bg-[#111827] px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700">
-            {rightCol.length} {lang === 'bn' ? 'বিকল্প' : 'Options'}
+          <span className="text-[11px] font-medium text-neutral-600 dark:text-[#a1a1a6] tabular-nums">
+            {rightCol.length} {lang === 'bn' ? 'বিকল্প' : 'options'}
           </span>
         </div>
       </div>
@@ -412,22 +411,22 @@ export const MatchQuestionViewer: React.FC<MatchQuestionViewerProps> = ({
                 key={`l-${idx}`}
                 ref={el => { leftRefs.current[itemId] = el; }}
                 onClick={() => handleLeftClick(itemId)}
-                className={`p-4 sm:p-5 text-left rounded-2xl border-2 font-bold transition-all transform hover:scale-[1.01] shadow-sm relative break-words leading-relaxed ${
+                className={`p-4 sm:p-5 text-left rounded-xl border-2 font-medium transition-colors duration-150 relative break-words leading-relaxed ${
                   isActive 
-                    ? 'border-blue-600 bg-blue-600 text-white ring-4 ring-blue-300 shadow-md scale-[1.02]' 
+                    ? 'border-blue-600 bg-blue-600 text-white ring-2 ring-blue-500/30' 
                     : isMatched 
-                      ? `${style.cardBorder} ${style.cardBg} ${style.cardText} ring-2 ${style.ringClass}` 
-                      : 'border-slate-200 dark:border-slate-700/80 hover:border-blue-300 dark:hover:border-blue-500 bg-white dark:bg-[#151f32] hover:bg-blue-50/30 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-100'
+                      ? `${style.cardBorder} ${style.cardBg} ${style.cardText} ring-1 ${style.ringClass}` 
+                      : 'border-neutral-200 dark:border-white/[0.08] hover:border-blue-400 dark:hover:border-blue-500 bg-white dark:bg-[#19191b] hover:bg-neutral-50 dark:hover:bg-[#232325] text-neutral-800 dark:text-[#ededed]'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2.5">
                   <div className="flex items-start gap-2.5 flex-1">
-                    <span className={`inline-flex items-center justify-center w-6 h-6 rounded-lg text-xs font-black flex-shrink-0 mt-0.5 ${
+                    <span className={`inline-flex items-center justify-center w-6 h-6 rounded-lg text-xs font-semibold tabular-nums flex-shrink-0 mt-0.5 ${
                       isActive 
                         ? 'bg-white text-blue-700' 
                         : isMatched 
                           ? `${style.badgeBg} ${style.badgeText}` 
-                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                          : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200'
                     }`}>
                       {idx + 1}
                     </span>
@@ -436,22 +435,22 @@ export const MatchQuestionViewer: React.FC<MatchQuestionViewerProps> = ({
 
                   {isMatched && (
                     <span 
-                      className="text-[10px] font-black uppercase px-2 py-0.5 rounded-md self-start text-white shadow-xs"
+                      className="text-[10px] font-semibold px-2 py-0.5 rounded-md self-start text-white tabular-nums"
                       style={{ backgroundColor: style.lineHex }}
                     >
-                      ✓ #{idx + 1}
+                      #{idx + 1}
                     </span>
                   )}
                 </div>
 
                 {/* Connecting point dot on right edge */}
                 <div 
-                  className={`absolute -right-[10px] top-1/2 -translate-y-1/2 w-5 h-5 rounded-full border-[3px] shadow-sm transition-all ${
+                  className={`absolute -right-[10px] top-1/2 -translate-y-1/2 w-5 h-5 rounded-full border-[3px] transition-colors duration-150 ${
                     isActive 
-                      ? 'border-blue-600 bg-white ring-2 ring-blue-300 scale-110' 
+                      ? 'border-blue-600 bg-white ring-2 ring-blue-300' 
                       : isMatched 
-                        ? `${style.dotBorder} ${style.dotBg} ring-2 ${style.ringClass}` 
-                        : 'border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-700'
+                        ? `${style.dotBorder} ${style.dotBg} ring-1 ${style.ringClass}` 
+                        : 'border-neutral-300 dark:border-neutral-600 bg-neutral-100 dark:bg-neutral-700'
                   }`} 
                 />
               </button>
@@ -473,31 +472,31 @@ export const MatchQuestionViewer: React.FC<MatchQuestionViewerProps> = ({
                 key={`r-${idx}`}
                 ref={el => { rightRefs.current[itemId] = el; }}
                 onClick={() => handleRightClick(itemId)}
-                className={`p-4 sm:p-5 text-left rounded-2xl border-2 font-bold transition-all transform hover:scale-[1.01] shadow-sm relative break-words leading-relaxed ${
+                className={`p-4 sm:p-5 text-left rounded-xl border-2 font-medium transition-colors duration-150 relative break-words leading-relaxed ${
                   activeMatchLeft 
-                    ? 'border-dashed border-primary-500 bg-primary-50/70 dark:bg-primary-950/50 hover:bg-primary-100 dark:hover:bg-primary-900/60 hover:border-primary-600 hover:ring-4 ring-primary-300/30 cursor-pointer text-slate-900 dark:text-white' 
+                    ? 'border-dashed border-blue-500 bg-blue-50/60 dark:bg-blue-950/30 hover:bg-blue-100/70 dark:hover:bg-blue-900/40 cursor-pointer text-neutral-900 dark:text-[#ededed]' 
                     : isMatched && matchedStyle
-                      ? `${matchedStyle.cardBorder} ${matchedStyle.cardBg} ${matchedStyle.cardText} ring-2 ${matchedStyle.ringClass}` 
-                      : 'border-slate-200 dark:border-slate-700/80 hover:border-purple-300 dark:hover:border-purple-500 bg-white dark:bg-[#151f32] text-slate-800 dark:text-slate-100'
+                      ? `${matchedStyle.cardBorder} ${matchedStyle.cardBg} ${matchedStyle.cardText} ring-1 ${matchedStyle.ringClass}` 
+                      : 'border-neutral-200 dark:border-white/[0.08] hover:border-blue-400 dark:hover:border-blue-500 bg-white dark:bg-[#19191b] text-neutral-800 dark:text-[#ededed]'
                 }`}
               >
                 {/* Connecting point dot on left edge */}
                 <div 
-                  className={`absolute -left-[10px] top-1/2 -translate-y-1/2 w-5 h-5 rounded-full border-[3px] shadow-sm transition-all ${
+                  className={`absolute -left-[10px] top-1/2 -translate-y-1/2 w-5 h-5 rounded-full border-[3px] transition-colors duration-150 ${
                     isMatched && matchedStyle
-                      ? `${matchedStyle.dotBorder} ${matchedStyle.dotBg} ring-2 ${matchedStyle.ringClass}` 
+                      ? `${matchedStyle.dotBorder} ${matchedStyle.dotBg} ring-1 ${matchedStyle.ringClass}` 
                       : activeMatchLeft 
-                        ? 'border-primary-500 bg-white animate-pulse' 
-                        : 'border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-700'
+                        ? 'border-blue-500 bg-white' 
+                        : 'border-neutral-300 dark:border-neutral-600 bg-neutral-100 dark:bg-neutral-700'
                   }`} 
                 />
                 
                 <div className="flex items-start justify-between gap-2.5">
                   <div className="flex items-start gap-2.5 flex-1">
-                    <span className={`inline-flex items-center justify-center w-6 h-6 rounded-lg text-xs font-black flex-shrink-0 mt-0.5 ${
+                    <span className={`inline-flex items-center justify-center w-6 h-6 rounded-lg text-xs font-semibold tabular-nums flex-shrink-0 mt-0.5 ${
                       isMatched && matchedStyle
                         ? `${matchedStyle.badgeBg} ${matchedStyle.badgeText}` 
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200'
                     }`}>
                       {String.fromCharCode(65 + idx)}
                     </span>
@@ -506,7 +505,7 @@ export const MatchQuestionViewer: React.FC<MatchQuestionViewerProps> = ({
 
                   {isMatched && connectionInfo && (
                     <span 
-                      className="text-[10px] font-black uppercase px-2 py-0.5 rounded-md self-start text-white shadow-xs"
+                      className="text-[10px] font-semibold px-2 py-0.5 rounded-md self-start text-white tabular-nums"
                       style={{ backgroundColor: connectionInfo.style.lineHex }}
                     >
                       Item #{connectionInfo.leftIndex + 1}

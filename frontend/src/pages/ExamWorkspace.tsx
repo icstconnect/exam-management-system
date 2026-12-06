@@ -1,10 +1,12 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { socket, API_BASE } from '../App';
-import { Languages, AlertTriangle, Clock, CheckCircle2, ChevronRight, X, Download, BookOpen, User, HelpCircle, Check, Sparkles, Award } from 'lucide-react';
+import { Languages, AlertTriangle, Clock, CheckCircle2, ChevronRight, X, Download, BookOpen, User, HelpCircle, Check, Award } from 'lucide-react';
 import { downloadStudentQuestionPaperPdf } from '../utils/pdfGenerator';
 import { MatchQuestionViewer } from '../components/MatchQuestionViewer';
 import QuestionTextRenderer, { cleanMathDollars } from '../components/QuestionTextRenderer';
+import Breadcrumbs from '../components/Breadcrumbs';
+import { InlineAlert, useToast } from '../components/ToastProvider';
 
 interface Section {
   section_id: string;
@@ -50,6 +52,7 @@ interface WaitingInfo {
 export default function ExamWorkspace() {
   const { session_id } = useParams();
   const navigate = useNavigate();
+  const { showToast } = useToast();
   
   const [status, setStatus] = useState<'LOADING' | 'WAITING' | 'STARTED' | 'PAUSED' | 'COMPLETED' | 'ERROR'>('LOADING');
   const [errorMessage, setErrorMessage] = useState<string>('');
@@ -558,9 +561,10 @@ export default function ExamWorkspace() {
 
       // Audit download log
       fetch(`${API_BASE}/api/student-sessions/${session_id}/audit-log`, { method: 'POST' }).catch(() => {});
+      showToast({ variant: 'success', title: 'Question paper downloaded', message: 'Your submitted answer paper PDF has been saved.' });
     } catch (e) {
       console.error('Error generating question paper PDF:', e);
-      alert('Failed to generate your Question Paper. Please try again.');
+      showToast({ variant: 'error', title: 'Download failed', message: 'Failed to generate your question paper PDF. Please try again.' });
     } finally {
       setIsDownloadingPdf(false);
     }
@@ -579,10 +583,13 @@ export default function ExamWorkspace() {
   // ==========================================
   if (status === 'LOADING') {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
-        <div className="w-16 h-16 border-4 border-primary-600 border-t-transparent rounded-full animate-spin mb-6"></div>
-        <h3 className="text-2xl font-black text-slate-800 dark:text-white mb-2">Connecting to Examination...</h3>
-        <p className="text-sm font-semibold text-slate-400 dark:text-slate-500 max-w-sm">Verifying your student session and exam configuration. Please wait a moment.</p>
+      <div className="max-w-4xl mx-auto space-y-6">
+        <Breadcrumbs items={[{ label: 'Student Portal', to: '/' }, { label: 'Connecting' }]} />
+        <div className="flex flex-col items-center justify-center min-h-[55vh] text-center px-4">
+          <div className="w-10 h-10 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mb-5"></div>
+          <h3 className="text-xl font-semibold text-neutral-900 dark:text-[#ededed] mb-1.5">Connecting to examination</h3>
+          <p className="text-sm text-neutral-500 dark:text-[#a1a1a6] max-w-sm">Verifying your student session and exam configuration.</p>
+        </div>
       </div>
     );
   }
@@ -592,18 +599,21 @@ export default function ExamWorkspace() {
   // ==========================================
   if (status === 'ERROR') {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
-        <div className="w-20 h-20 mb-6 rounded-3xl bg-red-100 dark:bg-red-950/60 flex items-center justify-center shadow-lg border border-red-200 dark:border-red-900/60">
-          <AlertTriangle className="text-red-600 dark:text-red-400" size={40} />
+      <div className="max-w-xl mx-auto space-y-6 pt-4">
+        <Breadcrumbs items={[{ label: 'Student Portal', to: '/' }, { label: 'Session Notice' }]} />
+        <div className="bg-white dark:bg-[#19191b] rounded-2xl border border-neutral-200 dark:border-white/[0.08] p-8 text-center">
+          <div className="w-12 h-12 mb-4 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 flex items-center justify-center mx-auto">
+            <AlertTriangle className="text-red-600 dark:text-[#e5484d]" size={24} strokeWidth={1.75} />
+          </div>
+          <h2 className="text-xl font-semibold text-neutral-900 dark:text-[#ededed] mb-2">Examination session unavailable</h2>
+          <InlineAlert variant="error" message={errorMessage || 'Invalid session or no active exam found.'} className="text-left mb-6" />
+          <button
+            onClick={() => navigate('/')}
+            className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg font-medium text-sm transition-colors duration-150"
+          >
+            Back to Student Sign In
+          </button>
         </div>
-        <h2 className="text-2xl font-black text-red-600 dark:text-red-400 mb-2">Examination Notice</h2>
-        <p className="text-slate-600 dark:text-slate-300 font-bold max-w-md mb-6 text-sm leading-relaxed">{errorMessage || 'Invalid session or no active exam found.'}</p>
-        <button 
-          onClick={() => navigate('/')} 
-          className="bg-slate-800 hover:bg-black dark:bg-slate-700 dark:hover:bg-slate-600 text-white px-6 py-3 rounded-xl font-bold text-sm transition-all shadow-md"
-        >
-          Back to Student Login
-        </button>
       </div>
     );
   }
@@ -614,83 +624,94 @@ export default function ExamWorkspace() {
   if (status === 'WAITING') {
     return (
       <div className="max-w-5xl mx-auto space-y-6 pb-16">
-        {/* Header Hero Card */}
-        <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 dark:from-blue-600 dark:via-indigo-700 dark:to-violet-800 p-8 rounded-3xl text-white shadow-xl flex flex-wrap items-center justify-between gap-6 border border-white/10">
+        <Breadcrumbs
+          items={[
+            { label: 'Student Portal', to: '/' },
+            { label: waitingInfo?.exam_title || 'Examination' },
+            { label: 'Waiting Room' }
+          ]}
+        />
+
+        {/* Header Summary Card */}
+        <div className="bg-white dark:bg-[#19191b] p-6 sm:p-8 rounded-2xl border border-neutral-200 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-6">
           <div>
-            <span className="inline-flex items-center gap-2 bg-white/20 dark:bg-white/15 backdrop-blur-md px-3.5 py-1 rounded-full text-xs font-black uppercase tracking-wider mb-2 border border-white/20">
-              <Sparkles size={14} /> Competitive Examination Portal
+            <span className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-neutral-100 dark:bg-[#232325] text-neutral-700 dark:text-[#a1a1a6] text-xs font-medium border border-neutral-200 dark:border-white/[0.08] mb-3">
+              <span className="w-2 h-2 rounded-full bg-blue-600"></span>
+              Student waiting room
             </span>
-            <h2 className="text-3xl font-black tracking-tight">{waitingInfo?.exam_title || 'Mid Term Examination'}</h2>
-            <p className="text-blue-100 dark:text-blue-200 text-sm font-medium mt-1">
-              Please read the examination guidelines carefully while waiting for the teacher to start.
+            <h2 className="text-2xl sm:text-3xl font-semibold text-neutral-900 dark:text-[#ededed] tracking-tight">
+              {waitingInfo?.exam_title || 'Examination'}
+            </h2>
+            <p className="text-neutral-600 dark:text-[#a1a1a6] text-sm mt-1">
+              Review your seat details and section breakdown while waiting for your teacher to start the exam.
             </p>
           </div>
 
-          <div className="bg-white/15 dark:bg-white/10 backdrop-blur-md p-4 rounded-2xl border border-white/20 flex items-center gap-4">
-            <div className="w-12 h-12 bg-white/20 rounded-xl flex items-center justify-center animate-pulse">
-              <Clock size={28} className="text-white" />
+          <div className="bg-neutral-50 dark:bg-[#232325] px-4 py-3.5 rounded-xl border border-neutral-200 dark:border-white/[0.08] flex items-center gap-3.5">
+            <div className="w-10 h-10 bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-900/60 rounded-lg flex items-center justify-center">
+              <Clock size={20} strokeWidth={1.75} className="text-blue-600 dark:text-blue-400" />
             </div>
             <div>
-              <p className="text-[10px] font-black uppercase tracking-wider text-blue-200">Exam Status</p>
-              <p className="text-lg font-black text-white">Waiting for Teacher</p>
+              <p className="text-xs text-neutral-500 dark:text-[#85858b]">Exam status</p>
+              <p className="text-sm font-semibold text-neutral-900 dark:text-[#ededed]">Waiting for teacher</p>
             </div>
           </div>
         </div>
 
         {/* Student Identity Card & Summary */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="bg-white dark:bg-[#111827] p-6 rounded-3xl shadow-sm border border-slate-200/80 dark:border-slate-800 flex items-center gap-4 transition-colors">
-            <div className="w-14 h-14 rounded-2xl bg-primary-50 dark:bg-primary-950/60 flex items-center justify-center text-primary-600 dark:text-primary-400 font-black text-xl border border-primary-100 dark:border-primary-900/60">
-              <User size={28} />
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="bg-white dark:bg-[#19191b] p-5 rounded-xl border border-neutral-200 dark:border-white/[0.08] flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-lg bg-neutral-100 dark:bg-[#232325] flex items-center justify-center text-blue-600 dark:text-blue-400 border border-neutral-200 dark:border-white/[0.08]">
+              <User size={20} strokeWidth={1.5} />
             </div>
-            <div>
-              <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500">Student Identity</span>
-              <h4 className="text-lg font-black text-slate-800 dark:text-white">{waitingInfo?.name || 'Student Examinee'}</h4>
-              <p className="text-xs font-mono font-bold text-primary-600 dark:text-primary-400">{waitingInfo?.exam_roll || 'NYSDB01400001'}</p>
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-[#111827] p-6 rounded-3xl shadow-sm border border-slate-200/80 dark:border-slate-800 flex items-center gap-4 transition-colors">
-            <div className="w-14 h-14 rounded-2xl bg-green-50 dark:bg-green-950/60 flex items-center justify-center text-green-600 dark:text-green-400 font-black text-xl border border-green-100 dark:border-green-900/60">
-              <BookOpen size={28} />
-            </div>
-            <div>
-              <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500">Class & Batch</span>
-              <h4 className="text-lg font-black text-slate-800 dark:text-white">{waitingInfo?.batch || 'Batch A'}</h4>
-              <p className="text-xs font-bold text-slate-500 dark:text-slate-400">{waitingInfo?.class || 'Class 5'}</p>
+            <div className="min-w-0">
+              <span className="text-xs text-neutral-500 dark:text-[#85858b]">Student identity</span>
+              <h4 className="text-base font-semibold text-neutral-900 dark:text-[#ededed] truncate">{waitingInfo?.name || 'Student Examinee'}</h4>
+              <p className="text-xs font-mono font-medium text-blue-600 dark:text-blue-400 tabular-nums">{waitingInfo?.exam_roll || 'NYSDB01400001'}</p>
             </div>
           </div>
 
-          <div className="bg-white dark:bg-[#111827] p-6 rounded-3xl shadow-sm border border-slate-200/80 dark:border-slate-800 flex items-center gap-4 transition-colors">
-            <div className="w-14 h-14 rounded-2xl bg-purple-50 dark:bg-purple-950/60 flex items-center justify-center text-purple-600 dark:text-purple-400 font-black text-xl border border-purple-100 dark:border-purple-900/60">
-              <Award size={28} />
+          <div className="bg-white dark:bg-[#19191b] p-5 rounded-xl border border-neutral-200 dark:border-white/[0.08] flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-lg bg-neutral-100 dark:bg-[#232325] flex items-center justify-center text-emerald-600 dark:text-[#4cc38a] border border-neutral-200 dark:border-white/[0.08]">
+              <BookOpen size={20} strokeWidth={1.5} />
+            </div>
+            <div className="min-w-0">
+              <span className="text-xs text-neutral-500 dark:text-[#85858b]">Class and batch</span>
+              <h4 className="text-base font-semibold text-neutral-900 dark:text-[#ededed] truncate">{waitingInfo?.batch || 'Batch A'}</h4>
+              <p className="text-xs text-neutral-500 dark:text-[#a1a1a6]">{waitingInfo?.class || 'Class 5'}</p>
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-[#19191b] p-5 rounded-xl border border-neutral-200 dark:border-white/[0.08] flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-lg bg-neutral-100 dark:bg-[#232325] flex items-center justify-center text-neutral-700 dark:text-[#ededed] border border-neutral-200 dark:border-white/[0.08]">
+              <Award size={20} strokeWidth={1.5} />
             </div>
             <div>
-              <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500">Exam Specs</span>
-              <h4 className="text-lg font-black text-slate-800 dark:text-white">{waitingInfo?.duration_minutes || 30} Minutes</h4>
-              <p className="text-xs font-bold text-slate-500 dark:text-slate-400">Full Marks: {waitingInfo?.full_marks || 100}</p>
+              <span className="text-xs text-neutral-500 dark:text-[#85858b]">Exam structure</span>
+              <h4 className="text-base font-semibold text-neutral-900 dark:text-[#ededed] tabular-nums">{waitingInfo?.duration_minutes || 30} Minutes</h4>
+              <p className="text-xs text-neutral-500 dark:text-[#a1a1a6] tabular-nums">Full marks: {waitingInfo?.full_marks || 100}</p>
             </div>
           </div>
         </div>
 
         {/* Dynamic Marks Distribution Table */}
-        <div className="bg-white dark:bg-[#111827] p-6 rounded-3xl shadow-sm border border-slate-200/80 dark:border-slate-800 transition-colors">
-          <h3 className="text-base font-black text-slate-800 dark:text-white mb-4 flex items-center gap-2">
-            <Award className="text-primary-600 dark:text-primary-400" size={18} /> Dynamic Marks Distribution
+        <div className="bg-white dark:bg-[#19191b] p-6 rounded-2xl border border-neutral-200 dark:border-white/[0.08]">
+          <h3 className="text-base font-semibold text-neutral-900 dark:text-[#ededed] mb-4 flex items-center gap-2">
+            <Award className="text-blue-600 dark:text-blue-400" size={17} strokeWidth={1.5} /> Section and marks distribution
           </h3>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-100 dark:border-slate-800 text-[11px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                  <th className="pb-3 px-4">Section Name</th>
-                  <th className="pb-3 px-4">Question Type</th>
+                <tr className="border-b border-neutral-200 dark:border-white/[0.08] text-xs font-medium text-neutral-500 dark:text-[#85858b]">
+                  <th className="pb-3 px-4">Section</th>
+                  <th className="pb-3 px-4">Question type</th>
                   <th className="pb-3 px-4 text-center">Questions</th>
-                  <th className="pb-3 px-4 text-center">Marks / Question</th>
-                  <th className="pb-3 px-4 text-right">Section Total</th>
+                  <th className="pb-3 px-4 text-center">Marks / question</th>
+                  <th className="pb-3 px-4 text-right">Section total</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 font-medium">
+              <tbody className="divide-y divide-neutral-100 dark:divide-white/[0.06]">
                 {waitingInfo?.sections && waitingInfo.sections.length > 0 ? (
                   waitingInfo.sections.map((sec, idx) => {
                     const minM = sec.min_marks !== undefined ? sec.min_marks : (sec.question_count > 0 ? sec.section_marks / sec.question_count : 1);
@@ -698,45 +719,45 @@ export default function ExamWorkspace() {
                     const secTotal = sec.total_section_marks && sec.total_section_marks > 0 ? sec.total_section_marks : (sec.section_marks || 0);
 
                     return (
-                      <tr key={sec.section_id || idx} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
-                        <td className="py-3.5 px-4 font-bold text-slate-800 dark:text-slate-100">{sec.title}</td>
-                        <td className="py-3.5 px-4">
-                          <span className="px-2.5 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold rounded-md border border-slate-200 dark:border-slate-700">
+                      <tr key={sec.section_id || idx} className="hover:bg-neutral-50 dark:hover:bg-[#232325]/60 transition-colors">
+                        <td className="py-3 px-4 font-medium text-neutral-900 dark:text-[#ededed]">{sec.title}</td>
+                        <td className="py-3 px-4">
+                          <span className="px-2 py-0.5 bg-neutral-100 dark:bg-[#232325] text-neutral-700 dark:text-[#a1a1a6] text-xs font-mono rounded border border-neutral-200 dark:border-white/[0.08]">
                             {sec.section_type}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 text-center font-extrabold text-slate-700 dark:text-slate-300">{sec.question_count}</td>
-                        <td className="py-3.5 px-4 text-center text-slate-600 dark:text-slate-400 font-semibold">
+                        <td className="py-3 px-4 text-center font-medium text-neutral-700 dark:text-[#ededed] tabular-nums">{sec.question_count}</td>
+                        <td className="py-3 px-4 text-center text-neutral-600 dark:text-[#a1a1a6] tabular-nums">
                           {sec.question_count === 0 
                             ? '—' 
                             : minM === maxM 
-                              ? `${minM} Mark${minM > 1 ? 's' : ''}` 
-                              : `${minM} – ${maxM} Marks (Varying)`}
+                              ? `${minM} mark${minM > 1 ? 's' : ''}` 
+                              : `${minM} – ${maxM} marks`}
                         </td>
-                        <td className="py-3.5 px-4 text-right font-black text-primary-600 dark:text-primary-400">{secTotal} Marks</td>
+                        <td className="py-3 px-4 text-right font-semibold text-blue-600 dark:text-blue-400 tabular-nums">{secTotal} marks</td>
                       </tr>
                     );
                   })
                 ) : (
                   <tr>
-                    <td colSpan={5} className="py-4 text-center text-slate-400 dark:text-slate-500 font-bold">Standard configuration active.</td>
+                    <td colSpan={5} className="py-4 text-center text-neutral-500 dark:text-[#85858b]">Standard configuration active.</td>
                   </tr>
                 )}
               </tbody>
               {waitingInfo && (
                 <tfoot>
-                  <tr className="border-t-2 border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 font-black text-slate-800 dark:text-white text-xs uppercase tracking-wider">
-                    <td colSpan={2} className="py-3 px-4 text-slate-500 dark:text-slate-400">
-                      Total ({waitingInfo.total_sections || waitingInfo.sections?.length || 0} Sections)
+                  <tr className="border-t border-neutral-200 dark:border-white/[0.08] bg-neutral-50 dark:bg-[#232325]/60 font-medium text-neutral-900 dark:text-[#ededed] text-xs">
+                    <td colSpan={2} className="py-3 px-4 text-neutral-600 dark:text-[#a1a1a6]">
+                      Total ({waitingInfo.total_sections || waitingInfo.sections?.length || 0} sections)
                     </td>
-                    <td className="py-3 px-4 text-center text-slate-800 dark:text-slate-200 font-extrabold text-sm">
+                    <td className="py-3 px-4 text-center font-semibold text-sm tabular-nums">
                       {waitingInfo.total_questions || 0}
                     </td>
-                    <td className="py-3 px-4 text-center text-slate-400 dark:text-slate-500 font-semibold text-[11px]">
-                      Varying Marks
+                    <td className="py-3 px-4 text-center text-neutral-400 dark:text-[#85858b]">
+                      —
                     </td>
-                    <td className="py-3 px-4 text-right text-primary-700 dark:text-primary-400 font-black text-sm">
-                      {waitingInfo.full_marks || 100} Marks
+                    <td className="py-3 px-4 text-right text-blue-600 dark:text-blue-400 font-semibold text-sm tabular-nums">
+                      {waitingInfo.full_marks || 100} marks
                     </td>
                   </tr>
                 </tfoot>
@@ -745,44 +766,44 @@ export default function ExamWorkspace() {
           </div>
         </div>
 
-        {/* Answer Status & Navigation Legend Infographic */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="bg-white dark:bg-[#111827] p-6 rounded-3xl shadow-sm border border-slate-200/80 dark:border-slate-800 space-y-4 transition-colors">
-            <h3 className="text-base font-black text-slate-800 dark:text-white flex items-center gap-2">
-              <HelpCircle className="text-primary-600 dark:text-primary-400" size={18} /> Answer-Status Legend
+        {/* Answer Status & Navigation Legend */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="bg-white dark:bg-[#19191b] p-6 rounded-2xl border border-neutral-200 dark:border-white/[0.08] space-y-4">
+            <h3 className="text-base font-semibold text-neutral-900 dark:text-[#ededed] flex items-center gap-2">
+              <HelpCircle className="text-blue-600 dark:text-blue-400" size={17} strokeWidth={1.5} /> Question palette legend
             </h3>
-            <div className="grid grid-cols-2 gap-3 text-xs font-bold">
-              <div className="flex items-center gap-3 p-3 bg-emerald-50 dark:bg-emerald-950/60 rounded-2xl border border-emerald-200 dark:border-emerald-800/80">
-                <span className="w-4 h-4 rounded-md bg-emerald-500 shadow-sm flex items-center justify-center text-white"><Check size={12}/></span>
-                <span className="text-emerald-900 dark:text-emerald-300">Answered (সংরক্ষিত)</span>
+            <div className="grid grid-cols-2 gap-2.5 text-xs font-medium">
+              <div className="flex items-center gap-2.5 p-2.5 bg-emerald-50 dark:bg-emerald-950/30 rounded-lg border border-emerald-200 dark:border-emerald-900/60">
+                <span className="w-4 h-4 rounded bg-emerald-600 flex items-center justify-center text-white"><Check size={11}/></span>
+                <span className="text-emerald-900 dark:text-emerald-200">Answered (সংরক্ষিত)</span>
               </div>
-              <div className="flex items-center gap-3 p-3 bg-slate-100/90 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700">
-                <span className="w-4 h-4 rounded-md bg-slate-300 dark:bg-slate-700 border border-slate-400 dark:border-slate-600"></span>
-                <span className="text-slate-800 dark:text-slate-200">Not Visited / Left</span>
+              <div className="flex items-center gap-2.5 p-2.5 bg-neutral-100 dark:bg-[#232325] rounded-lg border border-neutral-200 dark:border-white/[0.08]">
+                <span className="w-4 h-4 rounded bg-neutral-300 dark:bg-neutral-700 border border-neutral-400 dark:border-neutral-600"></span>
+                <span className="text-neutral-800 dark:text-[#ededed]">Not attempted</span>
               </div>
-              <div className="flex items-center gap-3 p-3 bg-blue-50 dark:bg-blue-950/60 rounded-2xl border border-blue-300 dark:border-blue-700">
-                <span className="w-4 h-4 rounded-md bg-blue-600 text-white shadow-sm ring-2 ring-blue-300 dark:ring-blue-600"></span>
-                <span className="text-blue-900 dark:text-blue-300">Current Question</span>
+              <div className="flex items-center gap-2.5 p-2.5 bg-blue-50 dark:bg-blue-950/30 rounded-lg border border-blue-200 dark:border-blue-900/60">
+                <span className="w-4 h-4 rounded bg-blue-600"></span>
+                <span className="text-blue-900 dark:text-blue-200">Current question</span>
               </div>
-              <div className="flex items-center gap-3 p-3 bg-amber-50 dark:bg-amber-950/60 rounded-2xl border border-amber-200 dark:border-amber-800/80">
-                <span className="w-4 h-4 rounded-md bg-amber-500 text-white shadow-sm"></span>
-                <span className="text-amber-900 dark:text-amber-300">Marked for Review</span>
+              <div className="flex items-center gap-2.5 p-2.5 bg-amber-50 dark:bg-amber-950/30 rounded-lg border border-amber-200 dark:border-amber-900/60">
+                <span className="w-4 h-4 rounded bg-amber-500"></span>
+                <span className="text-amber-900 dark:text-amber-200">Marked / review</span>
               </div>
             </div>
           </div>
 
-          <div className="bg-white dark:bg-[#111827] p-6 rounded-3xl shadow-sm border border-slate-200/80 dark:border-slate-800 space-y-3 transition-colors">
-            <h3 className="text-base font-black text-slate-800 dark:text-white flex items-center gap-2">
-              <Languages className="text-primary-600 dark:text-primary-400" size={18} /> Language & Post-Exam Information
+          <div className="bg-white dark:bg-[#19191b] p-6 rounded-2xl border border-neutral-200 dark:border-white/[0.08] space-y-3">
+            <h3 className="text-base font-semibold text-neutral-900 dark:text-[#ededed] flex items-center gap-2">
+              <Languages className="text-blue-600 dark:text-blue-400" size={17} strokeWidth={1.5} /> Language and submission rules
             </h3>
-            <p className="text-xs text-slate-600 dark:text-slate-400 font-medium leading-relaxed">
-              • <b>Bilingual Support:</b> You can toggle questions between <b>English</b> and <b>বাংলা</b> anytime during the exam using the language button at the top.
+            <p className="text-[13px] text-neutral-600 dark:text-[#a1a1a6] leading-relaxed">
+              • <strong className="text-neutral-800 dark:text-[#ededed]">Bilingual support:</strong> Toggle questions between English and বাংলা anytime using the top bar button.
             </p>
-            <p className="text-xs text-slate-600 dark:text-slate-400 font-medium leading-relaxed">
-              • <b>Question Paper Download:</b> After you submit your examination, you will be able to download your customized question paper copy with your submitted answers.
+            <p className="text-[13px] text-neutral-600 dark:text-[#a1a1a6] leading-relaxed">
+              • <strong className="text-neutral-800 dark:text-[#ededed]">Question paper copy:</strong> Download your submitted question paper and responses as a PDF after finishing.
             </p>
-            <p className="text-xs text-slate-600 dark:text-slate-400 font-medium leading-relaxed">
-              • <b>Anti-Cheat Protection:</b> Switching tabs or minimizing the browser will automatically lock your screen until unlocked by the teacher.
+            <p className="text-[13px] text-neutral-600 dark:text-[#a1a1a6] leading-relaxed">
+              • <strong className="text-neutral-800 dark:text-[#ededed]">Focus protection:</strong> Switching browser tabs or minimizing the window pauses your session until unlocked by the teacher.
             </p>
           </div>
         </div>
@@ -795,14 +816,26 @@ export default function ExamWorkspace() {
   // ==========================================
   if (status === 'PAUSED') {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
-        <div className="w-24 h-24 mb-6 rounded-3xl bg-red-100 dark:bg-red-950/60 flex items-center justify-center shadow-lg border border-red-200 dark:border-red-900/60 animate-bounce">
-          <AlertTriangle className="text-red-600 dark:text-red-400" size={48} />
+      <div className="max-w-xl mx-auto space-y-6 pt-4">
+        <Breadcrumbs
+          items={[
+            { label: 'Student Portal' },
+            { label: waitingInfo?.exam_title || 'Examination' },
+            { label: 'Screen Locked' }
+          ]}
+        />
+        <div className="bg-white dark:bg-[#19191b] rounded-2xl border border-red-200 dark:border-red-900/60 p-8 text-center">
+          <div className="w-14 h-14 mb-5 rounded-xl bg-red-50 dark:bg-red-950/50 flex items-center justify-center border border-red-200 dark:border-red-900/60 mx-auto">
+            <AlertTriangle className="text-red-600 dark:text-[#e5484d]" size={28} strokeWidth={1.75} />
+          </div>
+          <h2 className="text-2xl font-semibold text-neutral-900 dark:text-[#ededed] mb-3">Screen locked</h2>
+          <InlineAlert
+            variant="warning"
+            title="Examination paused by invigilation"
+            message="You switched browser tabs, exited focus, or the teacher paused the examination. Please raise your hand and wait for the teacher to unlock your session."
+            className="text-left"
+          />
         </div>
-        <h2 className="text-3xl font-black text-red-600 dark:text-red-400 mb-2">Screen Locked / Tab Violation</h2>
-        <p className="text-slate-600 dark:text-slate-300 font-bold max-w-md mb-6 leading-relaxed text-sm">
-          You have changed browser tabs or minimized the exam window. For anti-cheat security, your exam has been paused. Please raise your hand and wait for the teacher to unlock your screen.
-        </p>
       </div>
     );
   }
@@ -812,27 +845,45 @@ export default function ExamWorkspace() {
   // ==========================================
   if (status === 'COMPLETED') {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
-        <div className="w-24 h-24 mb-6 rounded-3xl bg-green-100 dark:bg-green-950/60 flex items-center justify-center shadow-lg border border-green-200 dark:border-green-900/60">
-          <CheckCircle2 className="text-green-600 dark:text-green-400" size={48} />
-        </div>
-        <h2 className="text-3xl font-black text-green-700 dark:text-green-400 mb-2">Examination Finished!</h2>
-        <p className="text-slate-600 dark:text-slate-300 font-bold max-w-md mb-8 text-sm leading-relaxed">
-          Your answers have been saved and recorded in the database. You may download your submitted question paper below.
-        </p>
+      <div className="max-w-xl mx-auto space-y-6 pt-4">
+        <Breadcrumbs
+          items={[
+            { label: 'Student Portal', to: '/' },
+            { label: waitingInfo?.exam_title || 'Examination' },
+            { label: 'Submitted' }
+          ]}
+        />
+        <div className="bg-white dark:bg-[#19191b] rounded-2xl border border-neutral-200 dark:border-white/[0.08] p-8 text-center">
+          <div className="w-14 h-14 mb-5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 flex items-center justify-center border border-emerald-200 dark:border-emerald-900/60 mx-auto">
+            <CheckCircle2 className="text-emerald-600 dark:text-[#4cc38a]" size={28} strokeWidth={1.75} />
+          </div>
+          <h2 className="text-2xl font-semibold text-neutral-900 dark:text-[#ededed] mb-2">Examination submitted</h2>
+          <p className="text-neutral-600 dark:text-[#a1a1a6] max-w-md mx-auto mb-6 text-sm leading-relaxed">
+            Your answers have been recorded in the database. You can download a PDF copy of your submitted question paper below.
+          </p>
 
-        <button 
-          onClick={handleDownloadStudentQuestionPaper}
-          disabled={isDownloadingPdf}
-          className="bg-primary-600 hover:bg-primary-700 disabled:opacity-50 text-white px-8 py-4 rounded-2xl font-black flex items-center gap-3 shadow-xl transition-all transform hover:scale-105"
-        >
-          {isDownloadingPdf ? (
-            <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-          ) : (
-            <Download size={22} />
-          )}
-          {isDownloadingPdf ? 'Generating PDF...' : 'Download My Question Paper (PDF)'}
-        </button>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              onClick={handleDownloadStudentQuestionPaper}
+              disabled={isDownloadingPdf}
+              className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-5 py-2.5 rounded-lg font-medium text-sm flex items-center gap-2 transition-colors duration-150"
+            >
+              {isDownloadingPdf ? (
+                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+              ) : (
+                <Download size={16} strokeWidth={1.75} />
+              )}
+              {isDownloadingPdf ? 'Generating PDF...' : 'Download Question Paper (PDF)'}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="bg-neutral-100 dark:bg-[#232325] hover:bg-neutral-200 dark:hover:bg-[#2c2c2f] text-neutral-700 dark:text-[#ededed] border border-neutral-200 dark:border-white/[0.08] px-4 py-2.5 rounded-lg font-medium text-sm transition-colors duration-150"
+            >
+              Return to Portal
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -841,43 +892,52 @@ export default function ExamWorkspace() {
   // ACTIVE EXAM WORKSPACE
   // ==========================================
   return (
-    <div className={`space-y-6 pb-20 ${currentSection?.section_type === 'FITB' ? 'lg:pb-48 pb-64' : ''}`}>
+    <div className={`flex flex-col gap-3.5 lg:h-[calc(100vh-10.75rem)] lg:overflow-hidden ${currentSection?.section_type === 'FITB' ? 'pb-48 lg:pb-24' : 'pb-6 lg:pb-0'}`}>
+      <Breadcrumbs
+        items={[
+          { label: 'Student Portal' },
+          { label: waitingInfo?.exam_title || 'Examination' },
+          ...(currentSection ? [{ label: getLocalizedSectionTitle(currentSection.title, lang) }] : []),
+          { label: `Question ${currentQuestionIndex + 1} of ${questions.length}` }
+        ]}
+      />
+
       {/* Top Fixed Control Bar */}
-      <div className="flex items-center justify-between bg-white/95 dark:bg-[#111827]/95 backdrop-blur-md p-4 rounded-2xl shadow-sm border border-slate-200/80 dark:border-slate-800 sticky top-20 z-40 transition-colors">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#19191b] px-4 py-3 rounded-xl border border-neutral-200 dark:border-white/[0.08] shrink-0">
         <div className="flex items-center gap-3">
-          <div className="bg-primary-50 dark:bg-primary-950/60 p-2.5 rounded-xl text-primary-600 dark:text-primary-400 border border-primary-100 dark:border-primary-900/60">
-            <Clock size={24} />
+          <div className="bg-neutral-100 dark:bg-[#232325] p-2.5 rounded-lg text-blue-600 dark:text-blue-400 border border-neutral-200 dark:border-white/[0.08]">
+            <Clock size={20} strokeWidth={1.75} />
           </div>
           <div>
-            <p className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider">Time Remaining</p>
-            <p className={`text-2xl font-black ${secondsLeft && secondsLeft < 300 ? 'text-red-500 animate-pulse' : 'text-slate-800 dark:text-white'}`}>
+            <p className="text-xs text-neutral-500 dark:text-[#85858b]">Time remaining</p>
+            <p className={`text-2xl font-semibold tabular-nums leading-tight ${secondsLeft !== null && secondsLeft < 300 ? 'text-red-600 dark:text-[#e5484d]' : 'text-neutral-900 dark:text-[#ededed]'}`}>
               {formatTime(secondsLeft)}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <button 
             onClick={() => setLang(l => l === 'en' ? 'bn' : 'en')}
-            className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-4 py-2 rounded-xl font-extrabold text-xs transition-colors border border-slate-200 dark:border-slate-700"
+            className="flex items-center gap-2 bg-neutral-100 dark:bg-[#232325] hover:bg-neutral-200 dark:hover:bg-[#2c2c2f] text-neutral-800 dark:text-[#ededed] px-3.5 py-2 rounded-lg font-medium text-xs transition-colors duration-150 border border-neutral-200 dark:border-white/[0.08]"
           >
-            <Languages size={18} />
+            <Languages size={16} strokeWidth={1.5} />
             {lang === 'en' ? 'বাংলা' : 'English'}
           </button>
 
           <button 
             onClick={() => setShowSubmitConfirm(true)}
-            className="flex items-center gap-2 bg-green-600 hover:bg-green-700 text-white px-5 py-2.5 rounded-xl font-black text-sm transition-all shadow-md transform hover:scale-105"
+            className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg font-medium text-sm transition-colors duration-150"
           >
-            <CheckCircle2 size={18} /> {lang === 'bn' ? 'জমা দিন' : 'Submit Exam'}
+            <CheckCircle2 size={16} strokeWidth={1.75} /> {lang === 'bn' ? 'জমা দিন' : 'Submit Exam'}
           </button>
         </div>
       </div>
 
       {/* TOP SECTION NAVIGATION BAR */}
       {sections.length > 1 && (
-        <div className="bg-white dark:bg-[#111827] p-3 rounded-2xl shadow-sm border border-slate-200/80 dark:border-slate-800 flex flex-wrap gap-2 items-center transition-colors">
-          <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 dark:text-slate-500 px-2">Sections:</span>
+        <div className="bg-white dark:bg-[#19191b] px-3 py-2.5 rounded-xl border border-neutral-200 dark:border-white/[0.08] flex flex-wrap gap-2 items-center shrink-0">
+          <span className="text-xs font-medium text-neutral-500 dark:text-[#85858b] px-2">Sections:</span>
           {sections.map(sec => {
             const isActive = currentSection?.section_id === sec.section_id;
             return (
@@ -887,14 +947,14 @@ export default function ExamWorkspace() {
                   const targetIdx = questions.findIndex(q => q.section_id === sec.section_id);
                   if (targetIdx !== -1) setCurrentQuestionIndex(targetIdx);
                 }}
-                className={`px-4 py-2 rounded-xl font-black text-xs transition-all flex items-center gap-2 ${
+                className={`px-3.5 py-1.5 rounded-lg font-medium text-xs transition-colors duration-150 flex items-center gap-2 ${
                   isActive
-                    ? 'bg-primary-600 text-white shadow-md'
-                    : 'bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200/60 dark:border-slate-700'
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-neutral-100 dark:bg-[#232325] text-neutral-700 dark:text-[#a1a1a6] hover:bg-neutral-200 dark:hover:bg-[#2c2c2f] border border-neutral-200 dark:border-white/[0.08]'
                 }`}
               >
                 <span>{getLocalizedSectionTitle(sec.title, lang)}</span>
-                <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${isActive ? 'bg-white/20' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'}`}>
+                <span className={`text-[11px] px-1.5 py-0.5 rounded tabular-nums ${isActive ? 'bg-white/20 text-white' : 'bg-neutral-200 dark:bg-[#19191b] text-neutral-700 dark:text-[#ededed]'}`}>
                   {questionsBySection[sec.section_id]?.length || 0}
                 </span>
               </button>
@@ -903,32 +963,32 @@ export default function ExamWorkspace() {
         </div>
       )}
 
-      {/* Question & Palette Area */}
-      <div className="flex flex-col lg:flex-row gap-6 items-start">
+      {/* Question & Palette Area (Viewport-Locked Dual Panes) */}
+      <div className="flex flex-col lg:flex-row gap-4 flex-1 min-h-0">
         {/* Main Question Area */}
-        <div className="w-full lg:w-3/4 flex flex-col">
+        <div className="w-full lg:w-3/4 flex flex-col lg:h-full min-h-0">
           {questions.length > 0 && currentQuestion && (
-            <div className="bg-white dark:bg-[#111827] rounded-3xl shadow-sm border border-slate-200/80 dark:border-slate-800 overflow-hidden transition-colors">
+            <div className="bg-white dark:bg-[#19191b] rounded-2xl border border-neutral-200 dark:border-white/[0.08] overflow-hidden flex flex-col lg:h-full min-h-0">
               {currentSection && (
-                <div className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800 px-8 py-3.5 flex items-center justify-between text-slate-600 dark:text-slate-300 font-bold uppercase tracking-wider text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="text-primary-700 dark:text-primary-400 font-black">{getLocalizedSectionTitle(currentSection.title, lang)}</span>
-                    <ChevronRight size={14} className="text-slate-400" />
-                    <span className="text-slate-500 dark:text-slate-400">Question {currentQuestionIndex + 1} of {questions.length}</span>
+                <div className="bg-neutral-50 dark:bg-[#232325]/60 border-b border-neutral-200 dark:border-white/[0.08] px-5 py-2.5 flex items-center justify-between text-neutral-600 dark:text-[#a1a1a6] font-medium text-xs shrink-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-blue-600 dark:text-blue-400 font-semibold truncate">{getLocalizedSectionTitle(currentSection.title, lang)}</span>
+                    <ChevronRight size={14} className="text-neutral-400 shrink-0" />
+                    <span className="tabular-nums shrink-0">Question {currentQuestionIndex + 1} of {questions.length}</span>
                   </div>
-                  <span className="bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 px-2.5 py-0.5 rounded-full font-black text-[10px]">
-                    {currentQuestion.marks || 1} Mark(s)
+                  <span className="bg-neutral-200/80 dark:bg-[#19191b] text-neutral-700 dark:text-[#ededed] px-2.5 py-0.5 rounded-md font-medium text-[11px] border border-neutral-200 dark:border-white/[0.08] tabular-nums shrink-0">
+                    {currentQuestion.marks || 1} mark{(currentQuestion.marks || 1) > 1 ? 's' : ''}
                   </span>
                 </div>
               )}
 
-              <div className="p-8">
+              <div className="p-5 sm:p-6 flex-1 min-h-0 overflow-y-auto">
                 <div className="flex gap-4">
-                  <div className="flex-shrink-0 w-12 h-12 bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-black rounded-2xl flex items-center justify-center text-xl shadow-md">
+                  <div className="flex-shrink-0 w-10 h-10 bg-blue-600 text-white font-semibold rounded-lg flex items-center justify-center text-base tabular-nums">
                     {currentQuestionIndex + 1}
                   </div>
                   
-                  <div className="flex-grow">
+                  <div className="flex-grow min-w-0">
                     {currentQuestion.question_type === 'FITB' ? (
                       renderFitbQuestion(currentQuestion)
                     ) : currentQuestion.question_type === 'MATCH' ? (
@@ -942,11 +1002,11 @@ export default function ExamWorkspace() {
                       />
                     ) : (
                       <>
-                        <div className="mb-8 mt-2 text-slate-900 dark:text-slate-100">
-                          <QuestionTextRenderer text={getLocalizedText(currentQuestion.question_text_en, currentQuestion.question_text_bn, lang)} textSize="text-2xl" />
+                        <div className="mb-7 mt-1 text-neutral-900 dark:text-[#ededed]">
+                          <QuestionTextRenderer text={getLocalizedText(currentQuestion.question_text_en, currentQuestion.question_text_bn, lang)} textSize="text-xl sm:text-2xl" />
                         </div>
                         
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                           {(() => {
                             const getQuestionOptions = (q: any) => {
                               if (q.question_type === 'TF') {
@@ -966,13 +1026,13 @@ export default function ExamWorkspace() {
                                 <button
                                   key={optIdx}
                                   onClick={() => handleAnswerSelect(currentQuestion.question_id, optionId)}
-                                  className={`text-left px-6 py-5 rounded-2xl border-2 font-bold transition-all transform hover:scale-[1.01] ${
+                                  className={`text-left px-5 py-4 rounded-xl border-2 font-medium transition-colors duration-150 ${
                                     isSelected 
-                                      ? 'border-blue-600 bg-blue-600 text-white shadow-lg shadow-blue-500/25 ring-2 ring-blue-400/40' 
-                                      : 'border-slate-200 dark:border-slate-700/80 hover:border-blue-400 dark:hover:border-blue-500 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300 bg-white dark:bg-[#151f32]'
+                                      ? 'border-blue-600 bg-blue-600 text-white' 
+                                      : 'border-neutral-200 dark:border-white/[0.08] hover:border-blue-400 dark:hover:border-blue-500 hover:bg-neutral-50 dark:hover:bg-[#232325] text-neutral-800 dark:text-[#ededed] bg-white dark:bg-[#19191b]'
                                   }`}
                                 >
-                                  <span className={`inline-block w-6 font-black ${isSelected ? 'text-blue-100' : 'text-slate-400 dark:text-slate-500'}`}>{String.fromCharCode(65 + optIdx)}.</span>
+                                  <span className={`inline-block w-6 font-semibold ${isSelected ? 'text-blue-100' : 'text-neutral-400 dark:text-[#85858b]'}`}>{String.fromCharCode(65 + optIdx)}.</span>
                                   {currentQuestion.question_type === 'TF' ? (lang === 'bn' ? (optionText === 'True' ? 'সত্য' : 'মিথ্যা') : optionText) : cleanMathDollars(optionText)}
                                 </button>
                               );
@@ -986,14 +1046,14 @@ export default function ExamWorkspace() {
               </div>
 
               {/* Navigation Controls */}
-              <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-800/40 p-4 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex items-center justify-between bg-neutral-50 dark:bg-[#232325]/60 px-5 py-3 border-t border-neutral-200 dark:border-white/[0.08] shrink-0">
                 <button
                   onClick={() => setCurrentQuestionIndex(prev => Math.max(0, prev - 1))}
                   disabled={currentQuestionIndex === 0}
-                  className={`px-6 py-2.5 rounded-xl font-bold text-sm transition-colors ${
+                  className={`px-5 py-2 rounded-lg font-medium text-sm transition-colors duration-150 ${
                     currentQuestionIndex === 0 
-                      ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-600 cursor-not-allowed border border-transparent' 
-                      : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 shadow-sm'
+                      ? 'bg-neutral-100 dark:bg-[#232325] text-neutral-400 dark:text-[#5c5c63] cursor-not-allowed' 
+                      : 'bg-white dark:bg-[#19191b] border border-neutral-200 dark:border-white/[0.08] hover:bg-neutral-100 dark:hover:bg-[#2c2c2f] text-neutral-800 dark:text-[#ededed]'
                   }`}
                 >
                   Previous
@@ -1001,10 +1061,10 @@ export default function ExamWorkspace() {
                 <button
                   onClick={() => setCurrentQuestionIndex(prev => Math.min(questions.length - 1, prev + 1))}
                   disabled={currentQuestionIndex === questions.length - 1}
-                  className={`px-6 py-2.5 rounded-xl font-bold text-sm transition-colors ${
+                  className={`px-5 py-2 rounded-lg font-medium text-sm transition-colors duration-150 ${
                     currentQuestionIndex === questions.length - 1
-                      ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-600 cursor-not-allowed'
-                      : 'bg-primary-600 hover:bg-primary-700 text-white shadow-md'
+                      ? 'bg-neutral-100 dark:bg-[#232325] text-neutral-400 dark:text-[#5c5c63] cursor-not-allowed'
+                      : 'bg-blue-600 hover:bg-blue-700 text-white'
                   }`}
                 >
                   Next Question
@@ -1015,25 +1075,25 @@ export default function ExamWorkspace() {
         </div>
 
         {/* Section-wise Question Palette Sidebar */}
-        <div className="w-full lg:w-1/4 bg-white dark:bg-[#111827] p-5 sm:p-6 rounded-3xl shadow-sm border border-slate-200/80 dark:border-slate-800 transition-colors">
-          <h3 className="font-extrabold text-slate-800 dark:text-white text-base mb-4 flex items-center justify-between">
-            <span>Question Palette</span>
-            <span className="text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 px-3 py-1 rounded-full border border-slate-200 dark:border-slate-700">
-              {Object.keys(answers).length} / {questions.length} Answered
+        <div className="w-full lg:w-1/4 bg-white dark:bg-[#19191b] p-4 rounded-2xl border border-neutral-200 dark:border-white/[0.08] flex flex-col lg:h-full min-h-0 overflow-hidden">
+          <h3 className="font-semibold text-neutral-900 dark:text-[#ededed] text-sm mb-3 flex items-center justify-between shrink-0">
+            <span>Question palette</span>
+            <span className="text-xs font-mono text-neutral-500 dark:text-[#a1a1a6] tabular-nums">
+              {Object.keys(answers).length}/{questions.length}
             </span>
           </h3>
           
-          <div className="space-y-5 p-1">
+          <div className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
             {sections.map(sec => {
               const secQs = questionsBySection[sec.section_id] || [];
               if (secQs.length === 0) return null;
               
               return (
                 <div key={sec.section_id}>
-                  <h4 className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2 pl-1">
+                  <h4 className="text-xs font-medium text-neutral-500 dark:text-[#85858b] mb-2">
                     {getLocalizedSectionTitle(sec.title, lang)}
                   </h4>
-                  <div className="grid grid-cols-5 sm:grid-cols-6 lg:grid-cols-4 xl:grid-cols-5 gap-2 p-1">
+                  <div className="grid grid-cols-5 sm:grid-cols-6 lg:grid-cols-4 xl:grid-cols-5 gap-2">
                     {secQs.map((q) => {
                       const idx = questions.findIndex(x => x.question_id === q.question_id);
                       let isAnswered = false;
@@ -1049,18 +1109,15 @@ export default function ExamWorkspace() {
                         <button
                           key={q.question_id}
                           onClick={() => setCurrentQuestionIndex(idx)}
-                          className={`w-full aspect-square rounded-xl font-black text-xs flex items-center justify-center transition-all relative ${
+                          className={`w-full aspect-square rounded-lg font-medium text-xs tabular-nums flex items-center justify-center transition-colors duration-150 relative ${
                             isCurrent 
-                              ? 'bg-blue-600 text-white font-extrabold shadow-md ring-2 ring-blue-400 dark:ring-blue-300 ring-offset-2 ring-offset-white dark:ring-offset-[#111827]' 
+                              ? 'bg-blue-600 text-white ring-2 ring-blue-500/40' 
                               : isAnswered 
-                                ? 'bg-emerald-500 text-white shadow-sm hover:bg-emerald-600' 
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                ? 'bg-emerald-600 text-white hover:bg-emerald-700' 
+                                : 'bg-neutral-100 dark:bg-[#232325] text-neutral-700 dark:text-[#a1a1a6] hover:bg-neutral-200 dark:hover:bg-[#2c2c2f] border border-neutral-200 dark:border-white/[0.06]'
                           }`}
                         >
                           {idx + 1}
-                          {isCurrent && isAnswered && (
-                            <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-emerald-300"></span>
-                          )}
                         </button>
                       );
                     })}
@@ -1070,18 +1127,18 @@ export default function ExamWorkspace() {
             })}
           </div>
           
-          <div className="mt-6 space-y-2 border-t border-slate-100 dark:border-slate-800 pt-4 text-xs font-bold text-slate-600 dark:text-slate-400">
+          <div className="mt-3 space-y-1.5 border-t border-neutral-200 dark:border-white/[0.08] pt-3 text-xs text-neutral-600 dark:text-[#a1a1a6] shrink-0">
             <div className="flex items-center gap-2.5">
-              <div className="w-3.5 h-3.5 rounded-md bg-blue-600 ring-2 ring-blue-400 shadow-sm"></div>
-              <span>Current Question</span>
+              <div className="w-3.5 h-3.5 rounded bg-blue-600"></div>
+              <span>Current question</span>
             </div>
             <div className="flex items-center gap-2.5">
-              <div className="w-3.5 h-3.5 rounded-md bg-emerald-500 shadow-sm"></div>
+              <div className="w-3.5 h-3.5 rounded bg-emerald-600"></div>
               <span>Answered</span>
             </div>
             <div className="flex items-center gap-2.5">
-              <div className="w-3.5 h-3.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"></div>
-              <span>Not Attempted</span>
+              <div className="w-3.5 h-3.5 rounded bg-neutral-100 dark:bg-[#232325] border border-neutral-300 dark:border-white/[0.12]"></div>
+              <span>Not attempted</span>
             </div>
           </div>
         </div>
@@ -1089,12 +1146,12 @@ export default function ExamWorkspace() {
 
       {/* Answer Bank Drawer for FITB */}
       {currentSection?.section_type === 'FITB' && (
-        <div className="fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-[#0f172a]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 shadow-2xl z-50">
-          <div className="max-w-6xl mx-auto px-6 py-5">
-            <h4 className="text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-3 flex items-center gap-2">
-              {activeBlank ? <span className="text-primary-600 dark:text-primary-400 animate-pulse font-extrabold">Select an option below for the active blank</span> : 'Answer Bank (Click a blank first)'}
+        <div className="fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-[#0f0f10]/95 border-t border-neutral-200 dark:border-white/[0.08] shadow-[0_-8px_24px_rgba(0,0,0,0.06)] z-50">
+          <div className="max-w-6xl mx-auto px-6 py-4">
+            <h4 className="text-xs font-medium text-neutral-500 dark:text-[#85858b] mb-3 flex items-center gap-2">
+              {activeBlank ? <span className="text-blue-600 dark:text-blue-400 font-medium">Select an option below for the active blank</span> : 'Answer bank (click a blank first)'}
             </h4>
-            <div className="flex flex-wrap gap-2.5">
+            <div className="flex flex-wrap gap-2">
               {(shuffledBanks[currentSection.section_id] || []).map((opt: any, idx) => {
                 const optId = typeof opt === 'object' && opt !== null ? opt.id : opt;
                 const optText = typeof opt === 'object' && opt !== null ? opt.text : opt;
@@ -1105,17 +1162,17 @@ export default function ExamWorkspace() {
                     key={idx}
                     onClick={() => handleBankOptionClick(optId)}
                     disabled={!activeBlank && !usage}
-                    className={`px-5 py-2.5 rounded-xl font-bold text-sm transition-all border-2 flex items-center gap-2 ${
+                    className={`px-4 py-2 rounded-lg font-medium text-sm transition-colors duration-150 border flex items-center gap-2 ${
                       usage 
-                        ? 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500' 
+                        ? 'bg-neutral-100 dark:bg-[#232325] border-neutral-200 dark:border-white/[0.08] text-neutral-400 dark:text-[#5c5c63]' 
                         : activeBlank
-                          ? 'bg-white dark:bg-slate-800 border-primary-300 dark:border-primary-600 text-primary-700 dark:text-primary-300 hover:bg-primary-50 dark:hover:bg-primary-950/40 shadow-sm cursor-pointer'
-                          : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-600 cursor-not-allowed opacity-75'
+                          ? 'bg-white dark:bg-[#19191b] border-blue-400 dark:border-blue-500 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/30 cursor-pointer'
+                          : 'bg-neutral-50 dark:bg-[#19191b] border-neutral-200 dark:border-white/[0.06] text-neutral-400 dark:text-[#5c5c63] cursor-not-allowed opacity-75'
                     }`}
                   >
                     <span>{optText}</span>
                     {usage && (
-                      <span className="text-[10px] font-black bg-slate-300 dark:bg-slate-700 text-slate-700 dark:text-slate-300 px-2 py-0.5 rounded-full">
+                      <span className="text-[11px] font-mono bg-neutral-200 dark:bg-[#141415] text-neutral-600 dark:text-[#a1a1a6] px-1.5 py-0.5 rounded tabular-nums">
                         Q{usage.qIndex + 1}
                       </span>
                     )}
@@ -1129,24 +1186,24 @@ export default function ExamWorkspace() {
 
       {/* Confirmation Modal for Submitting Exam */}
       {showSubmitConfirm && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-[#111827] rounded-3xl p-8 max-w-md w-full shadow-2xl border border-slate-200 dark:border-slate-800 text-center animate-fadeIn">
-            <div className="w-16 h-16 bg-amber-100 dark:bg-amber-950/60 rounded-2xl flex items-center justify-center mx-auto mb-4 text-amber-600 dark:text-amber-400">
-              <AlertTriangle size={32} />
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
+          <div className="bg-white dark:bg-[#19191b] rounded-2xl p-6 max-w-md w-full shadow-xl border border-neutral-200 dark:border-white/[0.08] text-center">
+            <div className="w-12 h-12 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded-xl flex items-center justify-center mx-auto mb-4 text-amber-600 dark:text-amber-400">
+              <AlertTriangle size={22} strokeWidth={1.75} />
             </div>
-            <h3 className="text-2xl font-black text-slate-800 dark:text-white mb-2">Submit Examination?</h3>
-            <p className="text-slate-600 dark:text-slate-400 text-sm font-medium mb-6">
-              Are you sure you want to submit your exam? You cannot change your answers after submitting.
+            <h3 className="text-lg font-semibold text-neutral-900 dark:text-[#ededed] mb-1.5">Submit examination?</h3>
+            <p className="text-neutral-600 dark:text-[#a1a1a6] text-sm mb-6 leading-relaxed">
+              You have answered {Object.keys(answers).length} of {questions.length} questions. You cannot change your answers after submitting.
             </p>
-            <div className="flex gap-3">
-              <button onClick={() => setShowSubmitConfirm(false)} className="flex-1 px-4 py-3 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl text-sm transition-colors">
+            <div className="flex gap-2.5">
+              <button onClick={() => setShowSubmitConfirm(false)} className="flex-1 px-4 py-2.5 bg-neutral-100 dark:bg-[#232325] hover:bg-neutral-200 dark:hover:bg-[#2c2c2f] text-neutral-700 dark:text-[#ededed] border border-neutral-200 dark:border-white/[0.08] font-medium rounded-lg text-sm transition-colors">
                 Cancel
               </button>
               <button 
                 onClick={handleStudentFinalSubmit} 
-                className="flex-1 px-4 py-3 bg-primary-600 hover:bg-primary-700 text-white font-bold rounded-xl text-sm shadow-md"
+                className="flex-1 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg text-sm transition-colors"
               >
-                Yes, Submit
+                Submit Exam
               </button>
             </div>
           </div>
@@ -1155,18 +1212,18 @@ export default function ExamWorkspace() {
 
       {/* Re-enter Fullscreen Prompt Overlay */}
       {showFullscreenPrompt && fullscreenEnforced && status === 'STARTED' && (
-        <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-md flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-[#111827] rounded-3xl p-8 max-w-md w-full shadow-2xl border border-slate-200 dark:border-slate-800 text-center space-y-4 animate-fadeIn">
-            <div className="w-16 h-16 bg-primary-100 dark:bg-primary-950/60 rounded-2xl flex items-center justify-center mx-auto text-primary-600 dark:text-primary-400">
-              <AlertTriangle size={32} />
+        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4" role="dialog" aria-modal="true">
+          <div className="bg-white dark:bg-[#19191b] rounded-2xl p-6 sm:p-8 max-w-md w-full shadow-xl border border-neutral-200 dark:border-white/[0.08] text-center space-y-4">
+            <div className="w-12 h-12 bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-900/60 rounded-xl flex items-center justify-center mx-auto text-blue-600 dark:text-blue-400">
+              <AlertTriangle size={22} strokeWidth={1.75} />
             </div>
-            <h3 className="text-2xl font-black text-slate-800 dark:text-white">Fullscreen Mode Required</h3>
-            <p className="text-slate-600 dark:text-slate-400 text-sm font-semibold leading-relaxed">
-              This examination requires full-screen mode to continue. Please click the button below to resume full-screen exam mode.
+            <h3 className="text-lg font-semibold text-neutral-900 dark:text-[#ededed]">Fullscreen mode required</h3>
+            <p className="text-neutral-600 dark:text-[#a1a1a6] text-sm leading-relaxed">
+              This examination requires fullscreen mode to continue. Click below to return to fullscreen mode.
             </p>
             <button
               onClick={enterFullscreen}
-              className="w-full bg-primary-600 hover:bg-primary-700 text-white font-black py-4 px-6 rounded-2xl text-base shadow-xl transition-all transform hover:scale-105"
+              className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 px-5 rounded-lg text-sm transition-colors duration-150"
             >
               Resume Fullscreen Exam
             </button>

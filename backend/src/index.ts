@@ -274,7 +274,7 @@ app.post('/api/exams', async (req, res) => {
   try {
     const { title, duration_minutes, target_batch, full_marks, batches } = req.body;
     const initialTargetBatch = Array.isArray(batches) && batches.length > 0 ? (typeof batches[0] === 'string' ? batches[0] : batches[0].batch_name) : (target_batch || '');
-    
+
     const result = await pool.query(
       "INSERT INTO exams (title, duration_minutes, target_batch, full_marks, status) VALUES ($1, $2, $3, $4, 'DRAFT') RETURNING *",
       [title, duration_minutes, initialTargetBatch, full_marks || 100]
@@ -387,7 +387,7 @@ app.put('/api/exams/:id', async (req, res) => {
   try {
     const exam_id = req.params.id;
     const { title, duration_minutes, full_marks, target_batch, batches } = req.body;
-    
+
     let primaryBatch = target_batch;
     if (Array.isArray(batches) && batches.length > 0) {
       primaryBatch = typeof batches[0] === 'string' ? batches[0] : batches[0].batch_name;
@@ -427,8 +427,8 @@ app.delete('/api/exams/:id', async (req, res) => {
 
     // Prevent accidental deletion of currently running / paused exam
     if (exam.status === 'STARTED' || exam.status === 'PAUSED') {
-      return res.status(400).json({ 
-        error: `This examination is currently active (Status: ${exam.status}). Please stop/end the examination before deleting the examination set.` 
+      return res.status(400).json({
+        error: `This examination is currently active (Status: ${exam.status}). Please stop/end the examination before deleting the examination set.`
       });
     }
 
@@ -438,9 +438,9 @@ app.delete('/api/exams/:id', async (req, res) => {
       [exam_id]
     );
 
-    res.json({ 
-      success: true, 
-      message: `Examination '${exam.title}' deleted successfully. Previously recorded examination results have been preserved.` 
+    res.json({
+      success: true,
+      message: `Examination '${exam.title}' deleted successfully. Previously recorded examination results have been preserved.`
     });
   } catch (err) {
     console.error('Error soft-deleting exam:', err);
@@ -454,7 +454,7 @@ app.post('/api/exams/:id/publish', async (req, res) => {
     const examRes = await pool.query("SELECT * FROM exams WHERE exam_id = $1", [exam_id]);
     if (examRes.rows.length === 0) return res.status(404).json({ error: 'Exam not found' });
     const exam = examRes.rows[0];
-    
+
     if (exam.status !== 'DRAFT') return res.status(400).json({ error: 'Exam is not in draft status' });
 
     // Validate sections and question marks allocation
@@ -465,8 +465,8 @@ app.post('/api/exams/:id/publish', async (req, res) => {
 
     const totalSectionMarks = sectionsRes.rows.reduce((sum, s) => sum + (Number(s.section_marks) || 0), 0);
     if (totalSectionMarks !== Number(exam.full_marks)) {
-      return res.status(400).json({ 
-        error: `Cannot publish: Total section marks (${totalSectionMarks} M) must equal exam full marks (${exam.full_marks} M).` 
+      return res.status(400).json({
+        error: `Cannot publish: Total section marks (${totalSectionMarks} M) must equal exam full marks (${exam.full_marks} M).`
       });
     }
 
@@ -478,8 +478,8 @@ app.post('/api/exams/:id/publish', async (req, res) => {
       }
       const secQMarks = secQs.reduce((sum, q) => sum + (Number(q.marks) || 0), 0);
       if (secQMarks !== Number(sec.section_marks)) {
-        return res.status(400).json({ 
-          error: `Cannot publish: Section "${sec.title}" questions total ${secQMarks} marks, expected ${sec.section_marks} marks.` 
+        return res.status(400).json({
+          error: `Cannot publish: Section "${sec.title}" questions total ${secQMarks} marks, expected ${sec.section_marks} marks.`
         });
       }
     }
@@ -498,7 +498,7 @@ app.post('/api/exams/:id/unpublish', async (req, res) => {
     const examRes = await pool.query("SELECT * FROM exams WHERE exam_id = $1", [exam_id]);
     if (examRes.rows.length === 0) return res.status(404).json({ error: 'Exam not found' });
     const exam = examRes.rows[0];
-    
+
     if (exam.status !== 'CREATED') return res.status(400).json({ error: 'Only CREATED exams can be reverted to draft' });
 
     await pool.query("UPDATE exams SET status = 'DRAFT' WHERE exam_id = $1", [exam_id]);
@@ -520,7 +520,7 @@ app.get('/api/exams/:id/sections', async (req, res) => {
     const sections = sectionsRes.rows;
     const questionsRes = await pool.query("SELECT * FROM questions WHERE exam_id = $1 ORDER BY question_id", [exam_id]);
     const questions = questionsRes.rows;
-    
+
     const fullSections = sections.map(sec => ({
       ...sec,
       questions: questions.filter(q => q.section_id === sec.section_id)
@@ -616,7 +616,7 @@ app.delete('/api/sections/:id', async (req, res) => {
 app.post('/api/questions', async (req, res) => {
   try {
     const { exam_id, section_id, question_type, question_text_en, question_text_bn, options_json, correct_answer, marks } = req.body;
-    
+
     let finalMarks = parseFloat(marks);
     if (isNaN(finalMarks) || finalMarks <= 0) {
       const secRes = await pool.query("SELECT section_marks, total_questions_expected FROM exam_sections WHERE section_id = $1", [section_id]);
@@ -827,7 +827,7 @@ app.get('/api/student-sessions/:session_id/submitted-answers', async (req, res) 
       JOIN exams ex ON es.exam_id = ex.exam_id
       WHERE es.session_id = $1
     `, [session_id]);
-    
+
     if (sessionRes.rows.length === 0) return res.status(404).json({ error: 'Session not found' });
     const sessionData = sessionRes.rows[0];
 
@@ -890,7 +890,8 @@ app.get('/api/exam-runs', async (req, res) => {
       SELECT COUNT(*) 
       FROM exam_runs er 
       JOIN exams ex ON er.exam_id = ex.exam_id
-      WHERE EXISTS (SELECT 1 FROM exam_sessions es WHERE es.run_id = er.run_id)
+      WHERE er.status != 'CREATED'
+        AND EXISTS (SELECT 1 FROM exam_sessions es WHERE es.run_id = er.run_id)
     `;
     let countParams: any[] = [];
     if (search) {
@@ -917,10 +918,11 @@ app.get('/api/exam-runs', async (req, res) => {
         GROUP BY run_id
         HAVING COUNT(*) > 0
       ) st_count ON er.run_id = st_count.run_id
+      WHERE er.status != 'CREATED'
     `;
     let params: any[] = [];
     if (search) {
-      query += " WHERE (er.exam_name ILIKE $1 OR ex.title ILIKE $1)";
+      query += " AND (er.exam_name ILIKE $1 OR ex.title ILIKE $1)";
       params.push(search);
       query += ` ORDER BY er.created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
       params.push(limit, offset);
@@ -1033,17 +1035,40 @@ app.get('/api/exams/:id/results', async (req, res) => {
 app.get('/api/exams/:id/results/:student_id/answers', async (req, res) => {
   try {
     const { id: exam_id, student_id } = req.params;
-    
-    const sessionRes = await pool.query(`
-      SELECT s.name, s.student_id, s.class, es.session_id, es.score, es.status, ex.title as exam_title, ex.full_marks
-      FROM exam_sessions es
-      JOIN students s ON es.student_id = s.student_id
-      JOIN exams ex ON es.exam_id = ex.exam_id
-      WHERE es.exam_id = $1 AND es.student_id = $2
-      ORDER BY es.last_active_timestamp DESC NULLS LAST
-      LIMIT 1
-    `, [exam_id, student_id]);
-    
+    const session_id = req.query.session_id ? String(req.query.session_id) : null;
+    const run_id = req.query.run_id ? String(req.query.run_id) : null;
+
+    let sessionRes;
+    if (session_id) {
+      sessionRes = await pool.query(`
+        SELECT s.name, s.student_id, s.class, es.session_id, es.score, es.status, ex.title as exam_title, ex.full_marks
+        FROM exam_sessions es
+        JOIN students s ON es.student_id = s.student_id
+        JOIN exams ex ON es.exam_id = ex.exam_id
+        WHERE es.session_id = $1 AND es.student_id = $2
+        LIMIT 1
+      `, [session_id, student_id]);
+    } else if (run_id) {
+      sessionRes = await pool.query(`
+        SELECT s.name, s.student_id, s.class, es.session_id, es.score, es.status, ex.title as exam_title, ex.full_marks
+        FROM exam_sessions es
+        JOIN students s ON es.student_id = s.student_id
+        JOIN exams ex ON es.exam_id = ex.exam_id
+        WHERE es.exam_id = $1 AND es.student_id = $2 AND es.run_id = $3
+        LIMIT 1
+      `, [exam_id, student_id, run_id]);
+    } else {
+      sessionRes = await pool.query(`
+        SELECT s.name, s.student_id, s.class, es.session_id, es.score, es.status, ex.title as exam_title, ex.full_marks
+        FROM exam_sessions es
+        JOIN students s ON es.student_id = s.student_id
+        JOIN exams ex ON es.exam_id = ex.exam_id
+        WHERE es.exam_id = $1 AND es.student_id = $2
+        ORDER BY es.last_active_timestamp DESC NULLS LAST
+        LIMIT 1
+      `, [exam_id, student_id]);
+    }
+
     if (sessionRes.rows.length === 0) return res.status(404).json({ error: 'Session not found' });
     const sessionData = sessionRes.rows[0];
 
@@ -1074,6 +1099,17 @@ app.get('/api/exams/:id/results/:student_id/answers', async (req, res) => {
 
 app.get('/api/exams/active', async (req, res) => {
   try {
+    const runRes = await pool.query(`
+      SELECT e.exam_id, e.title, e.duration_minutes, er.status
+      FROM exam_runs er
+      JOIN exams e ON er.exam_id = e.exam_id
+      WHERE er.status = 'STARTED' AND COALESCE(e.is_deleted, false) = false
+      ORDER BY er.started_at DESC NULLS LAST, er.created_at DESC
+      LIMIT 1
+    `);
+    if (runRes.rows.length > 0) {
+      return res.json({ active_exam: runRes.rows[0] });
+    }
     const result = await pool.query("SELECT exam_id, title, duration_minutes, status FROM exams WHERE status = 'STARTED' AND COALESCE(is_deleted, false) = false ORDER BY scheduled_start DESC LIMIT 1");
     if (result.rows.length > 0) {
       res.json({ active_exam: result.rows[0] });
@@ -1089,21 +1125,21 @@ app.get('/api/exams/active', async (req, res) => {
 // 7. DETERMINISTIC SERVER-SIDE QUESTION SHUFFLER
 // ==========================================
 
-async function ensureStudentQuestionOrder(session_id: string, exam_id: string, batch_name?: string): Promise<string[]> {
+async function ensureStudentQuestionOrder(session_id: string, exam_id: string, batch_name?: string, dbClient: any = pool): Promise<string[]> {
   try {
     // 1. Check if order already exists for this session
-    const existingRes = await pool.query(
+    const existingRes = await dbClient.query(
       "SELECT question_id FROM exam_session_question_order WHERE session_id = $1 ORDER BY display_order ASC",
       [session_id]
     );
     if (existingRes.rows.length > 0) {
-      return existingRes.rows.map(r => r.question_id);
+      return existingRes.rows.map((r: any) => r.question_id);
     }
 
     // 2. Determine if shuffle is enabled for this batch
     let shuffleEnabled = false;
     if (batch_name) {
-      const batchCheck = await pool.query(
+      const batchCheck = await dbClient.query(
         "SELECT shuffle_enabled FROM exam_batches WHERE exam_id = $1 AND batch_name = $2",
         [exam_id, batch_name]
       );
@@ -1113,14 +1149,14 @@ async function ensureStudentQuestionOrder(session_id: string, exam_id: string, b
     }
 
     // 3. Fetch all questions grouped by section order
-    const sectionsRes = await pool.query("SELECT section_id FROM exam_sections WHERE exam_id = $1 ORDER BY section_id", [exam_id]);
-    const questionsRes = await pool.query("SELECT question_id, section_id FROM questions WHERE exam_id = $1", [exam_id]);
+    const sectionsRes = await dbClient.query("SELECT section_id FROM exam_sections WHERE exam_id = $1 ORDER BY section_id", [exam_id]);
+    const questionsRes = await dbClient.query("SELECT question_id, section_id FROM questions WHERE exam_id = $1", [exam_id]);
 
     let finalOrderedQuestionIds: string[] = [];
 
     // Arrange questions by section
     for (const sec of sectionsRes.rows) {
-      let secQIds = questionsRes.rows.filter(q => q.section_id === sec.section_id).map(q => q.question_id);
+      let secQIds = questionsRes.rows.filter((q: any) => q.section_id === sec.section_id).map((q: any) => q.question_id);
       if (shuffleEnabled && secQIds.length > 1) {
         // Fisher-Yates shuffle
         for (let i = secQIds.length - 1; i > 0; i--) {
@@ -1133,7 +1169,7 @@ async function ensureStudentQuestionOrder(session_id: string, exam_id: string, b
 
     // Include unmapped questions if any
     const mappedSet = new Set(finalOrderedQuestionIds);
-    const unmapped = questionsRes.rows.filter(q => !mappedSet.has(q.question_id)).map(q => q.question_id);
+    const unmapped = questionsRes.rows.filter((q: any) => !mappedSet.has(q.question_id)).map((q: any) => q.question_id);
     if (shuffleEnabled && unmapped.length > 1) {
       for (let i = unmapped.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -1143,12 +1179,13 @@ async function ensureStudentQuestionOrder(session_id: string, exam_id: string, b
     finalOrderedQuestionIds.push(...unmapped);
 
     // 4. Persist deterministically into exam_session_question_order
-    for (let idx = 0; idx < finalOrderedQuestionIds.length; idx++) {
-      await pool.query(`
+    if (finalOrderedQuestionIds.length > 0) {
+      const orders = finalOrderedQuestionIds.map((_, idx) => idx + 1);
+      await dbClient.query(`
         INSERT INTO exam_session_question_order (session_id, question_id, display_order)
-        VALUES ($1, $2, $3)
+        SELECT $1, q_id, ord FROM unnest($2::uuid[], $3::int[]) AS t(q_id, ord)
         ON CONFLICT (session_id, question_id) DO UPDATE SET display_order = EXCLUDED.display_order
-      `, [session_id, finalOrderedQuestionIds[idx], idx + 1]);
+      `, [session_id, finalOrderedQuestionIds, orders]);
     }
 
     return finalOrderedQuestionIds;
@@ -1192,8 +1229,9 @@ async function forceSubmitExam(session_id: string) {
     const full_marks = fullMarksRes.rows[0]?.full_marks || 0;
 
     io.to(session_id).emit('exam_completed', { score: final_score, full_marks });
-    
+
     io.to('teacher_dashboard').emit('student_status_update', {
+      exam_id: session.exam_id,
       student_id: String(session.student_id),
       status: 'COMPLETED'
     });
@@ -1201,7 +1239,7 @@ async function forceSubmitExam(session_id: string) {
     if (session.student_batch) {
       await broadcastDashboardUpdate(session.exam_id, session.student_batch);
     }
-  } catch(e) { console.error('Auto-submit error:', e); }
+  } catch (e) { console.error('Auto-submit error:', e); }
 }
 
 // Timer Key helper for batch-specific timer isolation
@@ -1209,6 +1247,114 @@ const getTimerKey = (exam_id: string, batch_name?: string | null) => {
   const b = (batch_name || '').trim();
   return b ? `${exam_id}::${b}` : exam_id;
 };
+
+/** Find other examinations currently STARTED or PAUSED for the given batch. */
+async function findConflictingActiveRuns(exam_id: string, batch_name: string) {
+  const res = await pool.query(`
+    SELECT DISTINCT ON (er.run_id)
+      er.run_id, er.exam_id, er.batch_name, er.exam_name, er.status, er.started_at, er.seconds_left,
+      e.title AS exam_title, e.duration_minutes
+    FROM exam_runs er
+    JOIN exams e ON er.exam_id = e.exam_id
+    WHERE er.exam_id != $1
+      AND COALESCE(e.is_deleted, false) = false
+      AND er.status IN ('STARTED', 'PAUSED')
+      AND (
+        er.batch_name = $2
+        OR (
+          er.batch_name IS NULL
+          AND (
+            e.target_batch = $2
+            OR EXISTS (SELECT 1 FROM exam_batches eb WHERE eb.exam_id = e.exam_id AND eb.batch_name = $2)
+          )
+        )
+      )
+    ORDER BY er.run_id, er.started_at DESC NULLS LAST, er.created_at DESC
+  `, [exam_id, batch_name]);
+
+  return res.rows.map(row => {
+    const effectiveBatch = row.batch_name || batch_name;
+    const timerKey = getTimerKey(row.exam_id, effectiveBatch);
+    const liveSecondsLeft = activeExamTimers.has(timerKey)
+      ? activeExamTimers.get(timerKey)!.secondsLeft
+      : row.seconds_left;
+    return {
+      run_id: row.run_id,
+      exam_id: row.exam_id,
+      exam_title: row.exam_title,
+      exam_name: row.exam_name,
+      batch_name: effectiveBatch,
+      status: row.status,
+      started_at: row.started_at,
+      seconds_left: liveSecondsLeft
+    };
+  });
+}
+
+/** Stop an exam run for a specific batch, auto-submit active sessions, and sync dashboards. */
+async function stopExamBatchRun(exam_id: string, batch_name: string) {
+  const timerKey = getTimerKey(exam_id, batch_name);
+
+  if (activeExamTimers.has(timerKey)) {
+    const t = activeExamTimers.get(timerKey)!;
+    if (t.timer) clearInterval(t.timer);
+    activeExamTimers.delete(timerKey);
+  }
+
+  await pool.query(
+    "UPDATE exam_runs SET ended_at = CURRENT_TIMESTAMP, status = 'ENDED', seconds_left = 0 WHERE exam_id = $1 AND (batch_name = $2 OR (batch_name IS NULL AND status != 'ENDED'))",
+    [exam_id, batch_name]
+  );
+
+  const activeSessions = await pool.query(`
+    SELECT es.session_id
+    FROM exam_sessions es
+    JOIN students s ON es.student_id = s.student_id
+    WHERE es.exam_id = $1 AND s.batch = $2 AND es.status IN ('LOGGED_IN', 'EXAMINEE', 'PAUSED')
+  `, [exam_id, batch_name]);
+
+  for (const row of activeSessions.rows) {
+    await forceSubmitExam(row.session_id);
+  }
+
+  io.to(`exam_${exam_id}_${batch_name}`).emit('exam_ended', { message: 'The exam has been stopped by the teacher.' });
+  io.to('teacher_dashboard').emit('exam_status_update', { exam_id, batch_name, status: 'ENDED' });
+  io.to('teacher_dashboard').emit('time_tick', { exam_id, batch_name, seconds_left: 0 });
+  await broadcastDashboardUpdate(exam_id, batch_name);
+}
+
+/** Check whether starting/resuming this exam conflicts with another active exam for the same batch. */
+async function checkAndResolveBatchStartConflict(
+  socket: Socket,
+  action: 'start' | 'resume',
+  exam_id: string,
+  batch_name: string,
+  resolution?: 'stop_conflicting' | 'force_start'
+): Promise<boolean> {
+  const conflicts = await findConflictingActiveRuns(exam_id, batch_name);
+  if (conflicts.length === 0) return true;
+
+  if (resolution === 'stop_conflicting') {
+    for (const conflict of conflicts) {
+      await stopExamBatchRun(conflict.exam_id, conflict.batch_name || batch_name);
+    }
+    return true;
+  }
+
+  if (resolution === 'force_start') {
+    return true;
+  }
+
+  const examTitleRes = await pool.query("SELECT title FROM exams WHERE exam_id = $1", [exam_id]);
+  socket.emit('exam_start_conflict', {
+    action,
+    exam_id,
+    exam_title: examTitleRes.rows[0]?.title || 'Selected Examination',
+    batch_name,
+    conflicts
+  });
+  return false;
+}
 
 // Helper to sync teacher dashboard across assigned batches with target batch context
 const broadcastDashboardUpdate = async (exam_id: string, target_batch?: string | null) => {
@@ -1258,7 +1404,7 @@ const broadcastDashboardUpdate = async (exam_id: string, target_batch?: string |
           runSecondsLeft = activeRun.seconds_left;
         }
       } else {
-        runStatus = 'CREATED';
+        runStatus = exam.status === 'DRAFT' ? 'DRAFT' : 'CREATED';
       }
 
       // Query students belonging specifically to effectiveBatch for the ACTIVE run only
@@ -1266,37 +1412,59 @@ const broadcastDashboardUpdate = async (exam_id: string, target_batch?: string |
         SELECT DISTINCT ON (s.student_id)
           s.student_id, s.name, s.batch, s.class,
           es.session_id, COALESCE(es.status, 'READY') as status, es.password_provided, 
-          COALESCE(es.tab_violation_count, 0) as tab_violation_count, es.seconds_left
+          COALESCE(es.tab_violation_count, 0) as tab_violation_count, es.seconds_left,
+          COALESCE((
+            SELECT COUNT(*)::int 
+            FROM student_responses sr 
+            WHERE sr.session_id = es.session_id 
+              AND sr.selected_option IS NOT NULL 
+              AND sr.selected_option != '' 
+              AND sr.selected_option != '{}' 
+              AND sr.selected_option != '[]'
+          ), 0) as attended_count,
+          (
+            SELECT COUNT(*)::int 
+            FROM questions q 
+            WHERE q.exam_id = $1
+          ) as total_questions
         FROM students s
         LEFT JOIN exam_sessions es ON s.student_id = es.student_id AND es.exam_id = $1 AND es.run_id = $3
         WHERE s.batch = $2
         ORDER BY s.student_id ASC, es.last_active_timestamp DESC NULLS LAST, es.session_id DESC NULLS LAST
       `, [exam_id, effectiveBatch, activeRun?.run_id || null]);
 
-      io.to('teacher_dashboard').emit('dashboard_update', { 
+      const totalQRes = await pool.query("SELECT COUNT(*)::int as total_q FROM questions WHERE exam_id = $1", [exam_id]);
+      const totalQ = totalQRes.rows[0]?.total_q || 0;
+
+      io.to('teacher_dashboard').emit('dashboard_update', {
         exam_id,
         target_batch: effectiveBatch,
         assigned_batches: assignedBatches,
-        students: studentsRes.rows, 
-        status: runStatus, 
+        students: studentsRes.rows,
+        status: runStatus,
         global_seconds_left: runSecondsLeft,
         fullscreen_enforced: activeRun?.fullscreen_enforced !== undefined ? !!activeRun.fullscreen_enforced : true,
-        run_id: activeRun?.run_id || null
+        run_id: activeRun?.run_id || null,
+        total_questions: totalQ
       });
     } else {
       // Multi-batch exam with no target batch selected yet
-      io.to('teacher_dashboard').emit('dashboard_update', { 
+      const totalQRes = await pool.query("SELECT COUNT(*)::int as total_q FROM questions WHERE exam_id = $1", [exam_id]);
+      const totalQ = totalQRes.rows[0]?.total_q || 0;
+
+      io.to('teacher_dashboard').emit('dashboard_update', {
         exam_id,
         target_batch: null,
         assigned_batches: assignedBatches,
-        students: [], 
-        status: 'CREATED', 
+        students: [],
+        status: 'CREATED',
         global_seconds_left: (exam.duration_minutes || 60) * 60,
         fullscreen_enforced: true,
-        run_id: null
+        run_id: null,
+        total_questions: totalQ
       });
     }
-  } catch(e) { console.error('Error broadcasting update', e); }
+  } catch (e) { console.error('Error broadcasting update', e); }
 };
 
 // Real-time Authoritative Exam Timer Engine (1-second tick synchronization per batch run)
@@ -1323,14 +1491,14 @@ async function startExamTimerEngine(exam_id: string, batch_name?: string | null,
       if (secondsLeft === undefined || secondsLeft === null) {
         const examCheck = await pool.query("SELECT global_seconds_left, duration_minutes FROM exams WHERE exam_id = $1", [exam_id]);
         if (examCheck.rows.length > 0) {
-          secondsLeft = typeof examCheck.rows[0].global_seconds_left === 'number' 
-            ? examCheck.rows[0].global_seconds_left 
+          secondsLeft = typeof examCheck.rows[0].global_seconds_left === 'number'
+            ? examCheck.rows[0].global_seconds_left
             : (examCheck.rows[0].duration_minutes || 30) * 60;
         } else {
           secondsLeft = 1800;
         }
       }
-    } catch(err) {
+    } catch (err) {
       secondsLeft = 1800;
     }
   }
@@ -1371,17 +1539,17 @@ async function startExamTimerEngine(exam_id: string, batch_name?: string | null,
           io.to('teacher_dashboard').emit('exam_status_update', { exam_id, batch_name, status: 'ENDED' });
           io.to('teacher_dashboard').emit('time_tick', { exam_id, batch_name, seconds_left: 0 });
           io.to(`exam_${exam_id}_${batch_name}`).emit('time_tick', { exam_id, batch_name, seconds_left: 0 });
-          
+
           await broadcastDashboardUpdate(exam_id, batch_name);
         } else {
           const activeSessions = await pool.query("SELECT session_id FROM exam_sessions WHERE exam_id = $1 AND status IN ('LOGGED_IN', 'EXAMINEE', 'PAUSED')", [exam_id]);
           for (const row of activeSessions.rows) {
             await forceSubmitExam(row.session_id);
           }
-          
+
           await pool.query("UPDATE exams SET status = 'ENDED', actual_end_time = CURRENT_TIMESTAMP, global_seconds_left = 0 WHERE exam_id = $1", [exam_id]);
           await pool.query("UPDATE exam_runs SET ended_at = CURRENT_TIMESTAMP, status = 'ENDED', seconds_left = 0 WHERE exam_id = $1 AND status = 'ACTIVE'", [exam_id]);
-          
+
           io.to(`exam_${exam_id}`).emit('exam_ended', { message: 'Time is up!' });
           io.to('teacher_dashboard').emit('exam_status_update', { exam_id, status: 'ENDED' });
           io.to('teacher_dashboard').emit('time_tick', { exam_id, seconds_left: 0 });
@@ -1441,51 +1609,52 @@ io.on('connection', (socket: Socket) => {
       }
       const student = studentRes.rows[0];
 
-      // 2. Identify the CURRENT active or scheduled examination for the student's batch
-      const examRes = await pool.query(`
-        SELECT e.exam_id, e.title, e.duration_minutes, e.status as exam_status, e.scheduled_start, e.target_batch
+      // 2. Identify the CURRENT active or scheduled examination run for the student's batch
+      const activeRunRes = await pool.query(`
+        SELECT e.exam_id, e.title, e.duration_minutes, e.status as exam_status,
+               er.run_id, er.status as run_status
         FROM exams e
         LEFT JOIN exam_batches eb ON eb.exam_id = e.exam_id
+        JOIN exam_runs er ON er.exam_id = e.exam_id
         WHERE (eb.batch_name = $1 OR e.target_batch = $1)
           AND COALESCE(e.is_deleted, false) = false
+          AND e.status != 'DRAFT'
+          AND (er.batch_name = $1 OR (er.batch_name IS NULL AND er.status = 'ACTIVE'))
+          AND er.status != 'ENDED'
         ORDER BY 
-          CASE WHEN e.status = 'STARTED' THEN 1
-               WHEN e.status = 'PAUSED' THEN 2
-               WHEN e.status = 'CREATED' THEN 3
-               ELSE 4 END,
-          e.scheduled_start DESC NULLS LAST,
-          e.exam_id DESC
+          CASE WHEN er.status = 'STARTED' THEN 1
+               WHEN er.status = 'PAUSED' THEN 2
+               WHEN er.status = 'CREATED' THEN 3
+               WHEN er.status = 'ACTIVE' THEN 4
+               ELSE 5 END,
+          er.started_at DESC NULLS LAST,
+          er.created_at DESC
         LIMIT 1
       `, [student.batch]);
 
-      if (examRes.rows.length === 0) {
-        socket.emit('login_error', { message: `No active or scheduled exam found for your batch (${student.batch || 'Unassigned'}). Please wait for your teacher.` });
+      if (activeRunRes.rows.length === 0) {
+        const assignedExamRes = await pool.query(`
+          SELECT e.exam_id
+          FROM exams e
+          LEFT JOIN exam_batches eb ON eb.exam_id = e.exam_id
+          WHERE (eb.batch_name = $1 OR e.target_batch = $1)
+            AND COALESCE(e.is_deleted, false) = false
+            AND e.status != 'DRAFT'
+          LIMIT 1
+        `, [student.batch]);
+
+        if (assignedExamRes.rows.length === 0) {
+          socket.emit('login_error', { message: `No active or scheduled exam found for your batch (${student.batch || 'Unassigned'}). Please wait for your teacher.` });
+        } else {
+          socket.emit('login_error', { message: 'No active or scheduled examination session is currently open for your batch. Please wait for your teacher to initialize or start the exam.' });
+        }
         return;
       }
 
-      const activeExam = examRes.rows[0];
+      const activeExam = activeRunRes.rows[0];
       const exam_id = activeExam.exam_id;
-
-      // 3. Find the current eligible exam_run for this student's specific batch
-      const runRes = await pool.query(`
-        SELECT run_id, status FROM exam_runs 
-        WHERE exam_id = $1 AND (batch_name = $2 OR (batch_name IS NULL AND status = 'ACTIVE'))
-        ORDER BY 
-          CASE WHEN status = 'STARTED' THEN 1
-               WHEN status = 'PAUSED' THEN 2
-               WHEN status = 'CREATED' THEN 3
-               ELSE 4 END,
-          created_at DESC 
-        LIMIT 1
-      `, [exam_id, student.batch]);
-
-      const activeRun = runRes.rows[0] || null;
-      if (!activeRun || activeRun.status === 'ENDED') {
-        socket.emit('login_error', { message: 'No active or scheduled examination session is currently open for your batch. Please wait for your teacher to initialize or start the exam.' });
-        return;
-      }
-      const activeRunId = activeRun.run_id;
-      const runStatus = activeRun.status;
+      const activeRunId = activeExam.run_id;
+      const runStatus = activeExam.run_status;
 
       const defaultPassword = `${student.name.split(' ')[0].toUpperCase()}@${student_id}`;
       let session: any = null;
@@ -1541,6 +1710,7 @@ io.on('connection', (socket: Socket) => {
 
       // Notify teacher dashboard
       io.to('teacher_dashboard').emit('student_status_update', {
+        exam_id,
         student_id,
         status: newStatus
       });
@@ -1550,7 +1720,7 @@ io.on('connection', (socket: Socket) => {
       socket.emit('login_error', { message: 'Server error during login.' });
     }
   });
-  
+
   // Teacher joining dashboard
   socket.on('join_teacher_dashboard', async () => {
     socket.join('teacher_dashboard');
@@ -1617,10 +1787,11 @@ io.on('connection', (socket: Socket) => {
         let currentSecondsLeft = activeExamTimers.has(timerKey)
           ? activeExamTimers.get(timerKey)!.secondsLeft
           : (session.run_seconds_left ?? session.global_seconds_left ?? 1800);
-        
+
         if (session.session_status !== 'EXAMINEE' && session.session_status !== 'PAUSED') {
           await pool.query("UPDATE exam_sessions SET status = 'EXAMINEE' WHERE session_id = $1", [data.session_id]);
           io.to('teacher_dashboard').emit('student_status_update', {
+            exam_id: session.exam_id,
             student_id: session.student_id,
             status: 'EXAMINEE'
           });
@@ -1628,7 +1799,7 @@ io.on('connection', (socket: Socket) => {
 
         // Fetch sections
         const sectionsRes = await pool.query("SELECT section_id, title, section_type, section_marks FROM exam_sections WHERE exam_id = $1 ORDER BY section_id", [session.exam_id]);
-        
+
         // Fetch questions ordered strictly by persisted display_order
         const questionsRes = await pool.query(`
           SELECT q.question_id, q.section_id, q.question_type, q.question_text_en, q.question_text_bn, q.options_json, q.marks
@@ -1637,7 +1808,7 @@ io.on('connection', (socket: Socket) => {
           WHERE qo.session_id = $1
           ORDER BY qo.display_order ASC
         `, [data.session_id]);
-        
+
         // Fetch previously saved answers for this session
         const answersRes = await pool.query("SELECT question_id, selected_option FROM student_responses WHERE session_id = $1", [data.session_id]);
         const previousAnswers = answersRes.rows.reduce((acc: any, row: any) => {
@@ -1645,10 +1816,10 @@ io.on('connection', (socket: Socket) => {
           return acc;
         }, {});
 
-        socket.emit('exam_started', { 
-          questions: questionsRes.rows, 
-          sections: sectionsRes.rows, 
-          seconds_left: currentSecondsLeft, 
+        socket.emit('exam_started', {
+          questions: questionsRes.rows,
+          sections: sectionsRes.rows,
+          seconds_left: currentSecondsLeft,
           previous_answers: previousAnswers,
           fullscreen_enforced: session.fullscreen_enforced !== undefined && session.fullscreen_enforced !== null ? !!session.fullscreen_enforced : true
         });
@@ -1657,8 +1828,8 @@ io.on('connection', (socket: Socket) => {
           socket.emit('exam_paused');
         }
       }
-    } catch(e) { 
-      console.error('workspace_ready error:', e); 
+    } catch (e) {
+      console.error('workspace_ready error:', e);
       socket.emit('session_error', { message: 'Failed to initialize examination workspace.' });
     }
   });
@@ -1668,7 +1839,7 @@ io.on('connection', (socket: Socket) => {
     try {
       const { session_id, question_id, selected_option } = data;
       const qRes = await pool.query("SELECT correct_answer, question_type, marks FROM questions WHERE question_id = $1", [question_id]);
-      
+
       let is_correct = false;
       let awarded_marks: number | null = null;
       const correctStr = qRes.rows[0]?.correct_answer;
@@ -1681,7 +1852,7 @@ io.on('connection', (socket: Socket) => {
           if (Array.isArray(correctArr) && Array.isArray(selectedArr) && correctArr.length === selectedArr.length) {
             is_correct = correctArr.every((val, index) => val === selectedArr[index]);
           }
-        } catch(e) {}
+        } catch (e) { }
         awarded_marks = is_correct ? qMarks : 0;
       } else if (qRes.rows[0]?.question_type === 'MATCH') {
         try {
@@ -1704,7 +1875,7 @@ io.on('connection', (socket: Socket) => {
             is_correct = false;
             awarded_marks = 0;
           }
-        } catch(e) {
+        } catch (e) {
           is_correct = false;
           awarded_marks = 0;
         }
@@ -1726,6 +1897,33 @@ io.on('connection', (socket: Socket) => {
       await pool.query("UPDATE exam_sessions SET score = $1, last_active_timestamp = CURRENT_TIMESTAMP WHERE session_id = $2", [currentScore, session_id]);
 
       socket.emit('answer_saved', { question_id });
+
+      // Live update attended questions count for teacher dashboard
+      try {
+        const attendedRes = await pool.query(`
+          SELECT COUNT(*)::int as attended_count 
+          FROM student_responses 
+          WHERE session_id = $1 
+            AND selected_option IS NOT NULL 
+            AND selected_option != '' 
+            AND selected_option != '{}' 
+            AND selected_option != '[]'
+        `, [session_id]);
+        const attendedCount = attendedRes.rows[0]?.attended_count || 0;
+
+        const sessRes = await pool.query("SELECT student_id, exam_id FROM exam_sessions WHERE session_id = $1", [session_id]);
+        if (sessRes.rows.length > 0) {
+          const { student_id, exam_id } = sessRes.rows[0];
+          io.to('teacher_dashboard').emit('student_attended_update', {
+            exam_id,
+            session_id,
+            student_id,
+            attended_count: attendedCount
+          });
+        }
+      } catch (err) {
+        console.error('Error emitting live attended count:', err);
+      }
     } catch (e) { console.error('submit_answer error:', e); }
   });
 
@@ -1733,13 +1931,13 @@ io.on('connection', (socket: Socket) => {
   socket.on('finish_exam', async (data: { session_id: string }) => {
     try {
       await forceSubmitExam(data.session_id);
-    } catch(e) { console.error('finish_exam error:', e); }
+    } catch (e) { console.error('finish_exam error:', e); }
   });
 
   socket.on('student_submit_exam', async (data: { session_id: string }) => {
     try {
       await forceSubmitExam(data.session_id);
-    } catch(e) { console.error('student_submit_exam error:', e); }
+    } catch (e) { console.error('student_submit_exam error:', e); }
   });
 
   // Tab Violation Tracking
@@ -1751,26 +1949,27 @@ io.on('connection', (socket: Socket) => {
         SET tab_violation_count = tab_violation_count + 1,
             status = 'PAUSED'
         WHERE session_id = $1 
-        RETURNING student_id, tab_violation_count, status
+        RETURNING student_id, exam_id, tab_violation_count, status
       `, [session_id]);
 
       if (res.rows.length > 0) {
-        const { student_id, tab_violation_count, status } = res.rows[0];
+        const { student_id, exam_id, tab_violation_count, status } = res.rows[0];
         io.to(session_id).emit('exam_paused');
         io.to('teacher_dashboard').emit('student_status_update', {
+          exam_id,
           student_id,
           status: 'PAUSED',
           tab_violation_count
         });
       }
-    } catch(e) { console.error('tab_violation error:', e); }
+    } catch (e) { console.error('tab_violation error:', e); }
   });
 
   // Teacher Initialize Student (with batch-specific run support)
   socket.on('teacher_initialize_student', async (data: { exam_id: string, student_id: string, batch_name?: string, exam_name?: string }) => {
     try {
       const { exam_id, student_id, batch_name, exam_name } = data;
-      
+
       const examRes = await pool.query("SELECT title, duration_minutes, target_batch FROM exams WHERE exam_id = $1", [exam_id]);
       if (examRes.rows.length === 0) return;
 
@@ -1836,62 +2035,72 @@ io.on('connection', (socket: Socket) => {
         activeExamTimers.delete(timerKey);
       }
 
-      // 2. Clean up any empty runs with 0 sessions and close previous unended runs
-      await pool.query(
-        "DELETE FROM exam_runs WHERE exam_id = $1 AND batch_name = $2 AND run_id NOT IN (SELECT DISTINCT run_id FROM exam_sessions WHERE run_id IS NOT NULL)",
-        [exam_id, batch_name]
-      );
-      await pool.query(
-        "UPDATE exam_runs SET status = 'ENDED', ended_at = CURRENT_TIMESTAMP WHERE exam_id = $1 AND batch_name = $2 AND status != 'ENDED'",
-        [exam_id, batch_name]
-      );
-
-      // 3. Create a brand new exam_run for this batch attempt
-      const runTitle = exam_name && exam_name.trim() 
-        ? exam_name.trim() 
+      // 2-5. Execute initialization atomically in a single transaction so concurrent actions never observe half-initialized runs
+      const runTitle = exam_name && exam_name.trim()
+        ? exam_name.trim()
         : `${examRes.rows[0].title} - ${batch_name} (${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })})`;
-      
+
       const initialSeconds = (examRes.rows[0].duration_minutes || 60) * 60;
-      const runRes = await pool.query(
-        "INSERT INTO exam_runs (exam_id, batch_name, exam_name, status, seconds_left, fullscreen_enforced) VALUES ($1, $2, $3, 'CREATED', $4, TRUE) RETURNING run_id",
-        [exam_id, batch_name, runTitle, initialSeconds]
-      );
-      const run_id = runRes.rows[0].run_id;
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query(
+          "DELETE FROM exam_runs WHERE exam_id = $1 AND batch_name = $2 AND run_id NOT IN (SELECT DISTINCT run_id FROM exam_sessions WHERE run_id IS NOT NULL)",
+          [exam_id, batch_name]
+        );
+        await client.query(
+          "UPDATE exam_runs SET status = 'ENDED', ended_at = CURRENT_TIMESTAMP WHERE exam_id = $1 AND batch_name = $2 AND status != 'ENDED'",
+          [exam_id, batch_name]
+        );
 
-      // 4. Fetch students belonging ONLY to the selected target batch
-      const studentsRes = await pool.query(
-        "SELECT student_id, name, batch FROM students WHERE batch = $1 ORDER BY student_id ASC",
-        [batch_name]
-      );
+        const runRes = await client.query(
+          "INSERT INTO exam_runs (exam_id, batch_name, exam_name, status, seconds_left, fullscreen_enforced) VALUES ($1, $2, $3, 'CREATED', $4, TRUE) RETURNING run_id",
+          [exam_id, batch_name, runTitle, initialSeconds]
+        );
+        const run_id = runRes.rows[0].run_id;
 
-      // 5. Create fresh sessions & generate fresh question order for each student
-      for (const student of studentsRes.rows) {
-        const password = `${student.name.split(' ')[0].toUpperCase()}@${student.student_id}`;
-        const newSessionId = require('crypto').randomUUID();
+        const studentsRes = await client.query(
+          "SELECT student_id, name, batch FROM students WHERE batch = $1 ORDER BY student_id ASC",
+          [batch_name]
+        );
 
-        const sessionRes = await pool.query(`
-          INSERT INTO exam_sessions (session_id, exam_id, student_id, run_id, status, password_provided, score, tab_violation_count, seconds_left)
-          VALUES ($1, $2, $3, $4, 'READY', $5, 0, 0, $6)
-          ON CONFLICT (exam_id, student_id, COALESCE(run_id, '00000000-0000-0000-0000-000000000000'::uuid))
-          DO UPDATE SET status = 'READY', password_provided = EXCLUDED.password_provided, score = 0, tab_violation_count = 0, seconds_left = EXCLUDED.seconds_left
-          RETURNING session_id
-        `, [newSessionId, exam_id, student.student_id, run_id, password, initialSeconds]);
+        for (const student of studentsRes.rows) {
+          const password = `${student.name.split(' ')[0].toUpperCase()}@${student.student_id}`;
+          const newSessionId = require('crypto').randomUUID();
 
-        const effectiveSessionId = sessionRes.rows[0].session_id;
-        await ensureStudentQuestionOrder(effectiveSessionId, exam_id, student.batch);
+          const sessionRes = await client.query(`
+            INSERT INTO exam_sessions (session_id, exam_id, student_id, run_id, status, password_provided, score, tab_violation_count, seconds_left)
+            VALUES ($1, $2, $3, $4, 'READY', $5, 0, 0, $6)
+            ON CONFLICT (exam_id, student_id, COALESCE(run_id, '00000000-0000-0000-0000-000000000000'::uuid))
+            DO UPDATE SET status = 'READY', password_provided = EXCLUDED.password_provided, score = 0, tab_violation_count = 0, seconds_left = EXCLUDED.seconds_left
+            RETURNING session_id
+          `, [newSessionId, exam_id, student.student_id, run_id, password, initialSeconds]);
+
+          const effectiveSessionId = sessionRes.rows[0].session_id;
+          await ensureStudentQuestionOrder(effectiveSessionId, exam_id, student.batch, client);
+        }
+        await client.query('COMMIT');
+      } catch (txErr) {
+        await client.query('ROLLBACK');
+        throw txErr;
+      } finally {
+        client.release();
       }
 
       // 6. Sync dashboard
       io.to('teacher_dashboard').emit('exam_status_update', { exam_id, batch_name, status: 'CREATED' });
       await broadcastDashboardUpdate(exam_id, batch_name);
-    } catch(e) { console.error('Error initializing exam for batch:', e); }
+    } catch (e) { console.error('Error initializing exam for batch:', e); }
   });
 
   // Teacher Start Exam (Starts the selected Examination + Target Batch run only)
-  socket.on('teacher_start_exam', async (data: { exam_id: string, batch_name: string }) => {
+  socket.on('teacher_start_exam', async (data: { exam_id: string, batch_name: string, resolution?: 'stop_conflicting' | 'force_start' }) => {
     try {
-      const { exam_id, batch_name } = data;
+      const { exam_id, batch_name, resolution } = data;
       if (!batch_name) return;
+
+      const canProceed = await checkAndResolveBatchStartConflict(socket, 'start', exam_id, batch_name, resolution);
+      if (!canProceed) return;
 
       const examRes = await pool.query("SELECT duration_minutes FROM exams WHERE exam_id = $1", [exam_id]);
       if (examRes.rows.length === 0) return;
@@ -1899,13 +2108,21 @@ io.on('connection', (socket: Socket) => {
 
       // Find or create run for this batch
       let run_id: string;
+      let effectiveSecondsLeft = durationSeconds;
+      let effectiveFullscreenEnforced = true;
       const runCheck = await pool.query(
-        "SELECT run_id, seconds_left FROM exam_runs WHERE exam_id = $1 AND batch_name = $2 AND status != 'ENDED' ORDER BY created_at DESC LIMIT 1",
+        "SELECT run_id, seconds_left, fullscreen_enforced FROM exam_runs WHERE exam_id = $1 AND batch_name = $2 AND status != 'ENDED' ORDER BY created_at DESC LIMIT 1",
         [exam_id, batch_name]
       );
 
       if (runCheck.rows.length > 0) {
         run_id = runCheck.rows[0].run_id;
+        if (typeof runCheck.rows[0].seconds_left === 'number' && runCheck.rows[0].seconds_left > 0) {
+          effectiveSecondsLeft = runCheck.rows[0].seconds_left;
+        }
+        if (runCheck.rows[0].fullscreen_enforced !== null && runCheck.rows[0].fullscreen_enforced !== undefined) {
+          effectiveFullscreenEnforced = !!runCheck.rows[0].fullscreen_enforced;
+        }
         await pool.query(
           "UPDATE exam_runs SET status = 'STARTED', started_at = CURRENT_TIMESTAMP, seconds_left = COALESCE(seconds_left, $2) WHERE run_id = $1",
           [run_id, durationSeconds]
@@ -1914,7 +2131,7 @@ io.on('connection', (socket: Socket) => {
         const examTitleRes = await pool.query("SELECT title FROM exams WHERE exam_id = $1", [exam_id]);
         const defaultRunName = `${examTitleRes.rows[0]?.title || 'Exam'} - ${batch_name}`;
         const newRun = await pool.query(
-          "INSERT INTO exam_runs (exam_id, batch_name, exam_name, status, started_at, seconds_left) VALUES ($1, $2, $3, 'STARTED', CURRENT_TIMESTAMP, $4) RETURNING run_id",
+          "INSERT INTO exam_runs (exam_id, batch_name, exam_name, status, started_at, seconds_left, fullscreen_enforced) VALUES ($1, $2, $3, 'STARTED', CURRENT_TIMESTAMP, $4, TRUE) RETURNING run_id",
           [exam_id, batch_name, defaultRunName, durationSeconds]
         );
         run_id = newRun.rows[0].run_id;
@@ -1927,30 +2144,20 @@ io.on('connection', (socket: Socket) => {
         [run_id]
       );
 
-      const sectionsRes = await pool.query("SELECT section_id, title, section_type, section_marks FROM exam_sections WHERE exam_id = $1 ORDER BY section_id", [exam_id]);
-      const questionsRes = await pool.query("SELECT question_id, section_id, question_type, question_text_en, question_text_bn, options_json, marks FROM questions WHERE exam_id = $1 ORDER BY section_id, question_id", [exam_id]);
-      
-      startExamTimerEngine(exam_id, batch_name, durationSeconds);
+      startExamTimerEngine(exam_id, batch_name, effectiveSecondsLeft);
 
-      // Broadcast start signal to trigger immediate workspace loading for all waiting examinees
-      const startPayload = {
+      // Signal waiting examinees in this batch/run so each loads their own shuffled order via workspace_ready
+      const startSignalPayload = {
         exam_id,
         batch_name,
         run_id,
-        questions: questionsRes.rows,
-        sections: sectionsRes.rows,
-        seconds_left: durationSeconds,
-        previous_answers: {},
-        fullscreen_enforced: true
+        seconds_left: effectiveSecondsLeft,
+        fullscreen_enforced: effectiveFullscreenEnforced
       };
 
-      io.to(`exam_${exam_id}_${batch_name}`).emit('exam_start_signal', startPayload);
-      io.to(`exam_run_${run_id}`).emit('exam_start_signal', startPayload);
-      io.to(`exam_${exam_id}_${batch_name}`).emit('exam_started', startPayload);
-      io.to(`exam_run_${run_id}`).emit('exam_started', startPayload);
-      io.to(`exam_${exam_id}`).emit('exam_start_signal', startPayload);
-      io.to(`exam_${exam_id}`).emit('exam_started', startPayload);
-      
+      io.to(`exam_${exam_id}_${batch_name}`).emit('exam_start_signal', startSignalPayload);
+      io.to(`exam_run_${run_id}`).emit('exam_start_signal', startSignalPayload);
+
       io.to('teacher_dashboard').emit('exam_status_update', { exam_id, batch_name, status: 'STARTED' });
       await broadcastDashboardUpdate(exam_id, batch_name);
     } catch (e) { console.error(e); }
@@ -1960,36 +2167,117 @@ io.on('connection', (socket: Socket) => {
   socket.on('teacher_stop_exam', async (data: { exam_id: string, batch_name: string }) => {
     try {
       const { exam_id, batch_name } = data;
-      const timerKey = getTimerKey(exam_id, batch_name);
-
-      if (activeExamTimers.has(timerKey)) {
-        const t = activeExamTimers.get(timerKey)!;
-        if (t.timer) clearInterval(t.timer);
-        activeExamTimers.delete(timerKey);
-      }
-
-      await pool.query(
-        "UPDATE exam_runs SET ended_at = CURRENT_TIMESTAMP, status = 'ENDED', seconds_left = 0 WHERE exam_id = $1 AND (batch_name = $2 OR (batch_name IS NULL AND status != 'ENDED'))",
-        [exam_id, batch_name]
-      );
-      
-      // Auto-submit active examinees of this batch
-      const activeSessions = await pool.query(`
-        SELECT es.session_id 
-        FROM exam_sessions es
-        JOIN students s ON es.student_id = s.student_id
-        WHERE es.exam_id = $1 AND s.batch = $2 AND es.status IN ('LOGGED_IN', 'EXAMINEE', 'PAUSED')
-      `, [exam_id, batch_name]);
-
-      for (const row of activeSessions.rows) {
-        await forceSubmitExam(row.session_id);
-      }
-
-      io.to(`exam_${exam_id}_${batch_name}`).emit('exam_ended', { message: 'The exam has been stopped by the teacher.' });
-      io.to('teacher_dashboard').emit('exam_status_update', { exam_id, batch_name, status: 'ENDED' });
-      io.to('teacher_dashboard').emit('time_tick', { exam_id, batch_name, seconds_left: 0 });
-      await broadcastDashboardUpdate(exam_id, batch_name);
+      await stopExamBatchRun(exam_id, batch_name);
     } catch (e) { console.error(e); }
+  });
+
+  // Teacher End All Examinations (Immediately ends all active/paused/created runs across all exams & batches)
+  socket.on('teacher_end_all_exams', async (data?: { selected_exam_id?: string, selected_batch_name?: string }) => {
+    try {
+      // 1. Clear every in-memory active exam timer
+      for (const [, state] of activeExamTimers.entries()) {
+        if (state.timer) clearInterval(state.timer);
+      }
+      activeExamTimers.clear();
+
+      // 2. Find all non-ended exam_runs (STARTED, PAUSED, ACTIVE, or initialized CREATED)
+      const openRunsRes = await pool.query(`
+        SELECT DISTINCT ON (er.run_id) er.run_id, er.exam_id, er.batch_name, er.status
+        FROM exam_runs er
+        JOIN exams e ON er.exam_id = e.exam_id
+        WHERE er.status != 'ENDED'
+          AND COALESCE(e.is_deleted, false) = false
+      `);
+
+      let endedCount = 0;
+      const handledPairs = new Set<string>();
+
+      for (const run of openRunsRes.rows) {
+        if (run.status === 'CREATED') {
+          // Unstarted initialized run: clean up empty waiting run so no 0-score completed rows pollute results
+          await pool.query("DELETE FROM exam_session_question_order WHERE session_id IN (SELECT session_id FROM exam_sessions WHERE run_id = $1)", [run.run_id]);
+          await pool.query("DELETE FROM exam_sessions WHERE run_id = $1", [run.run_id]);
+          await pool.query("DELETE FROM exam_runs WHERE run_id = $1", [run.run_id]);
+
+          if (run.batch_name) {
+            io.to(`exam_${run.exam_id}_${run.batch_name}`).emit('exam_ended', { message: 'All examinations have been ended by the teacher.' });
+            io.to('teacher_dashboard').emit('exam_status_update', { exam_id: run.exam_id, batch_name: run.batch_name, status: 'CREATED' });
+            await broadcastDashboardUpdate(run.exam_id, run.batch_name);
+          } else {
+            io.to(`exam_${run.exam_id}`).emit('exam_ended', { message: 'All examinations have been ended by the teacher.' });
+            io.to('teacher_dashboard').emit('exam_status_update', { exam_id: run.exam_id, status: 'CREATED' });
+            await broadcastDashboardUpdate(run.exam_id);
+          }
+          io.to(`exam_run_${run.run_id}`).emit('exam_ended', { message: 'All examinations have been ended by the teacher.' });
+          endedCount++;
+        } else if (run.batch_name) {
+          const pairKey = getTimerKey(run.exam_id, run.batch_name);
+          if (!handledPairs.has(pairKey)) {
+            handledPairs.add(pairKey);
+            await stopExamBatchRun(run.exam_id, run.batch_name);
+            endedCount++;
+          }
+        } else {
+          await pool.query(
+            "UPDATE exam_runs SET ended_at = CURRENT_TIMESTAMP, status = 'ENDED', seconds_left = 0 WHERE run_id = $1",
+            [run.run_id]
+          );
+          const activeSessions = await pool.query(
+            "SELECT session_id FROM exam_sessions WHERE (run_id = $1 OR (run_id IS NULL AND exam_id = $2)) AND status IN ('LOGGED_IN', 'EXAMINEE', 'PAUSED')",
+            [run.run_id, run.exam_id]
+          );
+          for (const row of activeSessions.rows) {
+            await forceSubmitExam(row.session_id);
+          }
+          io.to(`exam_run_${run.run_id}`).emit('exam_ended', { message: 'All examinations have been ended by the teacher.' });
+          io.to(`exam_${run.exam_id}`).emit('exam_ended', { message: 'All examinations have been ended by the teacher.' });
+          io.to('teacher_dashboard').emit('exam_status_update', { exam_id: run.exam_id, status: 'ENDED' });
+          io.to('teacher_dashboard').emit('time_tick', { exam_id: run.exam_id, seconds_left: 0 });
+          await broadcastDashboardUpdate(run.exam_id);
+          endedCount++;
+        }
+      }
+
+      // 3. Fallback: ensure any legacy exams table rows marked STARTED/PAUSED are also ended
+      const legacyExamsRes = await pool.query(
+        "SELECT exam_id FROM exams WHERE status IN ('STARTED', 'PAUSED') AND COALESCE(is_deleted, false) = false"
+      );
+      for (const ex of legacyExamsRes.rows) {
+        await pool.query(
+          "UPDATE exams SET status = 'ENDED', actual_end_time = CURRENT_TIMESTAMP, global_seconds_left = 0 WHERE exam_id = $1",
+          [ex.exam_id]
+        );
+        const activeSessions = await pool.query(
+          "SELECT session_id FROM exam_sessions WHERE exam_id = $1 AND status IN ('LOGGED_IN', 'EXAMINEE', 'PAUSED')",
+          [ex.exam_id]
+        );
+        for (const row of activeSessions.rows) {
+          await forceSubmitExam(row.session_id);
+        }
+        io.to(`exam_${ex.exam_id}`).emit('exam_ended', { message: 'All examinations have been ended by the teacher.' });
+        io.to('teacher_dashboard').emit('exam_status_update', { exam_id: ex.exam_id, status: 'ENDED' });
+        io.to('teacher_dashboard').emit('time_tick', { exam_id: ex.exam_id, seconds_left: 0 });
+        await broadcastDashboardUpdate(ex.exam_id);
+        endedCount++;
+      }
+
+      if (data?.selected_exam_id) {
+        await broadcastDashboardUpdate(data.selected_exam_id, data.selected_batch_name);
+      }
+
+      socket.emit('end_all_exams_result', {
+        ended_count: endedCount,
+        message: endedCount > 0
+          ? `Ended ${endedCount} open examination${endedCount > 1 ? 's' : ''} immediately.`
+          : 'No open or active examinations were running.'
+      });
+    } catch (e) {
+      console.error('teacher_end_all_exams error:', e);
+      socket.emit('end_all_exams_result', {
+        ended_count: 0,
+        error: 'Failed to end all examinations.'
+      });
+    }
   });
 
   // Teacher Pause Exam (Pauses only the selected Examination + Target Batch run)
@@ -2022,10 +2310,12 @@ io.on('connection', (socket: Socket) => {
         WHERE session_id IN (
           SELECT es.session_id FROM exam_sessions es 
           JOIN students s ON es.student_id = s.student_id 
+          LEFT JOIN exam_runs er ON es.run_id = er.run_id
           WHERE es.exam_id = $1 AND s.batch = $2 AND es.status = 'EXAMINEE'
+            AND (es.run_id IS NULL OR COALESCE(er.status, 'ACTIVE') != 'ENDED')
         )
       `, [exam_id, batch_name]);
-      
+
       io.to(`exam_${exam_id}_${batch_name}`).emit('exam_paused');
       io.to('teacher_dashboard').emit('exam_status_update', { exam_id, batch_name, status: 'PAUSED' });
       io.to('teacher_dashboard').emit('time_tick', { exam_id, batch_name, seconds_left: currentSeconds });
@@ -2034,9 +2324,14 @@ io.on('connection', (socket: Socket) => {
   });
 
   // Teacher Resume Exam (Resumes only the selected Examination + Target Batch run)
-  socket.on('teacher_resume_exam', async (data: { exam_id: string, batch_name: string }) => {
+  socket.on('teacher_resume_exam', async (data: { exam_id: string, batch_name: string, resolution?: 'stop_conflicting' | 'force_start' }) => {
     try {
-      const { exam_id, batch_name } = data;
+      const { exam_id, batch_name, resolution } = data;
+      if (!batch_name) return;
+
+      const canProceed = await checkAndResolveBatchStartConflict(socket, 'resume', exam_id, batch_name, resolution);
+      if (!canProceed) return;
+
       const runRes = await pool.query(
         "SELECT seconds_left FROM exam_runs WHERE exam_id = $1 AND batch_name = $2 AND status = 'PAUSED' ORDER BY created_at DESC LIMIT 1",
         [exam_id, batch_name]
@@ -2053,10 +2348,12 @@ io.on('connection', (socket: Socket) => {
         WHERE session_id IN (
           SELECT es.session_id FROM exam_sessions es 
           JOIN students s ON es.student_id = s.student_id 
+          LEFT JOIN exam_runs er ON es.run_id = er.run_id
           WHERE es.exam_id = $1 AND s.batch = $2 AND es.status = 'PAUSED'
+            AND (es.run_id IS NULL OR COALESCE(er.status, 'ACTIVE') != 'ENDED')
         )
       `, [exam_id, batch_name]);
-      
+
       startExamTimerEngine(exam_id, batch_name, currentSeconds);
 
       io.to(`exam_${exam_id}_${batch_name}`).emit('exam_resumed', { seconds_left: currentSeconds });
@@ -2070,7 +2367,7 @@ io.on('connection', (socket: Socket) => {
     try {
       const { exam_id, batch_name } = data;
       const timerKey = getTimerKey(exam_id, batch_name);
-      
+
       if (activeExamTimers.has(timerKey)) {
         const t = activeExamTimers.get(timerKey)!;
         if (t.timer) clearInterval(t.timer);
@@ -2094,18 +2391,34 @@ io.on('connection', (socket: Socket) => {
     } catch (e) { console.error('Error safely resetting exam:', e); }
   });
 
+  // Teacher Pause Student
+  socket.on('teacher_pause_student', async (data: { session_id: string }) => {
+    try {
+      const res = await pool.query("UPDATE exam_sessions SET status = 'PAUSED' WHERE session_id = $1 RETURNING student_id, exam_id", [data.session_id]);
+      io.to(data.session_id).emit('exam_paused');
+      if (res.rows.length > 0) {
+        io.to('teacher_dashboard').emit('student_status_update', {
+          exam_id: res.rows[0].exam_id,
+          student_id: res.rows[0].student_id,
+          status: 'PAUSED'
+        });
+      }
+    } catch (e) { console.error('teacher_pause_student error:', e); }
+  });
+
   // Teacher Unpause Student
   socket.on('teacher_unpause_student', async (data: { session_id: string }) => {
     try {
-      const res = await pool.query("UPDATE exam_sessions SET status = 'EXAMINEE' WHERE session_id = $1 RETURNING student_id", [data.session_id]);
+      const res = await pool.query("UPDATE exam_sessions SET status = 'EXAMINEE' WHERE session_id = $1 RETURNING student_id, exam_id", [data.session_id]);
       io.to(data.session_id).emit('exam_resumed');
       if (res.rows.length > 0) {
         io.to('teacher_dashboard').emit('student_status_update', {
+          exam_id: res.rows[0].exam_id,
           student_id: res.rows[0].student_id,
           status: 'EXAMINEE'
         });
       }
-    } catch(e) { console.error(e); }
+    } catch (e) { console.error(e); }
   });
 
   // Teacher Set Fullscreen Policy (for target batch / exam run)
@@ -2133,7 +2446,7 @@ io.on('connection', (socket: Socket) => {
       });
 
       await broadcastDashboardUpdate(exam_id, batch_name);
-    } catch(e) { console.error('teacher_set_fullscreen_policy error:', e); }
+    } catch (e) { console.error('teacher_set_fullscreen_policy error:', e); }
   });
 
   // Teacher End One Student Exam (authoritative, preserves answers, scores via forceSubmitExam, does not affect batch or timer)
@@ -2142,9 +2455,18 @@ io.on('connection', (socket: Socket) => {
       const { exam_id, batch_name, session_id, student_id } = data;
       if (!session_id) return;
 
+      const sessCheck = await pool.query(
+        "SELECT status FROM exam_sessions WHERE session_id = $1",
+        [session_id]
+      );
+      if (sessCheck.rows.length === 0) return;
+      const st = sessCheck.rows[0].status;
+      if (st === 'READY' || st === 'COMPLETED') return;
+
       await forceSubmitExam(session_id);
 
       io.to('teacher_dashboard').emit('student_status_update', {
+        exam_id,
         student_id,
         status: 'COMPLETED'
       });
@@ -2152,7 +2474,7 @@ io.on('connection', (socket: Socket) => {
       if (exam_id) {
         await broadcastDashboardUpdate(exam_id, batch_name);
       }
-    } catch(e) { console.error('teacher_end_student_exam error:', e); }
+    } catch (e) { console.error('teacher_end_student_exam error:', e); }
   });
 
   socket.on('disconnect', () => {
@@ -2170,7 +2492,7 @@ async function rescoreMatchResponses() {
       JOIN questions q ON sr.question_id = q.question_id 
       WHERE q.question_type = 'MATCH'
     `);
-    
+
     for (const row of res.rows) {
       if (!row.selected_option || !row.correct_answer) continue;
       try {
@@ -2179,14 +2501,14 @@ async function rescoreMatchResponses() {
         const keys = Object.keys(correctMap || {});
         const totalPairs = keys.length;
         if (totalPairs === 0) continue;
-        
+
         let correctCount = 0;
         keys.forEach(k => {
           if (selectedMap[k] !== undefined && String(correctMap[k]).trim() === String(selectedMap[k]).trim()) {
             correctCount++;
           }
         });
-        
+
         const qMarks = Number(row.marks) || 0;
         const isCorrect = (correctCount === totalPairs);
         const newAwarded = Math.round(((correctCount / totalPairs) * qMarks) * 100) / 100;
@@ -2197,7 +2519,7 @@ async function rescoreMatchResponses() {
             "UPDATE student_responses SET is_correct = $1, awarded_marks = $2 WHERE session_id = $3 AND question_id = $4",
             [isCorrect, newAwarded, row.session_id, row.question_id]
           );
-          
+
           // Recalculate session total score
           const scoreRes = await pool.query(
             "SELECT COALESCE(SUM(awarded_marks), 0) as total_score FROM student_responses WHERE session_id = $1",
@@ -2220,7 +2542,7 @@ async function rescoreMatchResponses() {
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`Server listening on http://0.0.0.0:${PORT} (LAN ready)`);
-  
+
   // Auto-rescore existing MATCH questions on startup to apply partial scoring
   rescoreMatchResponses();
 

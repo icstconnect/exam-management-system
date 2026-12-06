@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { socket } from '../App';
-import { UserCircle, KeyRound, ArrowRight, Eye, EyeOff, ShieldCheck, Sparkles } from 'lucide-react';
+import { UserCircle, KeyRound, ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-react';
+import Breadcrumbs from '../components/Breadcrumbs';
+import { InlineAlert, useToast } from '../components/ToastProvider';
 
 export default function Login() {
   const [studentId, setStudentId] = useState('');
@@ -11,107 +13,161 @@ export default function Login() {
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
+  const { showToast } = useToast();
 
   useEffect(() => {
-    document.title = "Student Portal - ICST Examination";
-  }, []);
+    document.title = 'Student Portal - ICST Examination';
+
+    const handleSuccess = (data: { session_id: string; exam_title?: string }) => {
+      setIsLoading(false);
+      showToast({
+        variant: 'success',
+        title: 'Session verified',
+        message: data.exam_title ? `Entering ${data.exam_title}` : 'Entering examination workspace'
+      });
+      navigate(`/exam/${data.session_id}`);
+    };
+
+    const handleError = (data: { message: string }) => {
+      setIsLoading(false);
+      const msg = data.message || 'Unable to sign in. Please verify your roll ID and password.';
+      setError(msg);
+      showToast({ variant: 'error', title: 'Sign-in failed', message: msg });
+    };
+
+    socket.on('login_success', handleSuccess);
+    socket.on('login_error', handleError);
+
+    return () => {
+      socket.off('login_success', handleSuccess);
+      socket.off('login_error', handleError);
+    };
+  }, [navigate, showToast]);
 
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedId = studentId.trim();
+    if (!trimmedId) {
+      setError('Please enter your Student Roll ID.');
+      return;
+    }
     setError('');
     setIsLoading(true);
-
-    socket.emit('student_login', { student_id: studentId, password_provided: password, exam_id: examId });
-
-    socket.once('login_success', (data: { session_id: string }) => {
-      setIsLoading(false);
-      navigate(`/exam/${data.session_id}`);
-    });
-
-    socket.once('login_error', (data: { message: string }) => {
-      setIsLoading(false);
-      setError(data.message);
-    });
+    socket.emit('student_login', { student_id: trimmedId, password_provided: password, exam_id: examId });
   };
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-[72vh] px-4">
-      <div className="w-full max-w-md bg-white dark:bg-[#111827] rounded-3xl shadow-xl dark:shadow-2xl dark:shadow-blue-950/20 overflow-hidden border border-slate-200/80 dark:border-slate-800 transition-all">
-        {/* Bento Header Banner */}
-        <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 dark:from-blue-600 dark:via-indigo-700 dark:to-violet-800 p-8 text-center relative overflow-hidden">
-          <div className="absolute top-0 right-0 transform translate-x-4 -translate-y-4 opacity-10 text-white">
-            <Sparkles size={120} />
-          </div>
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 dark:bg-white/10 backdrop-blur-sm text-white text-xs font-bold mb-3 border border-white/20">
-            <ShieldCheck size={14} /> Secure Examination Environment
-          </div>
-          <h2 className="text-2xl sm:text-3xl font-black text-white mb-1.5 tracking-tight">Student Login</h2>
-          <p className="text-blue-100 font-medium text-xs sm:text-sm">Enter your credentials to enter your workspace</p>
-        </div>
-        
-        <div className="p-6 sm:p-8">
-          {error && (
-            <div className="bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 p-3.5 rounded-2xl text-xs font-bold mb-6 text-center border border-red-200 dark:border-red-900/60 animate-shake">
-              {error}
+    <div className="max-w-4xl mx-auto space-y-6">
+      <Breadcrumbs
+        items={[
+          { label: 'ICST Portal' },
+          { label: 'Student Sign In' }
+        ]}
+      />
+
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-stretch pt-2">
+        {/* Examination Hall Info Panel */}
+        <div className="md:col-span-5 bg-white dark:bg-[#19191b] rounded-2xl border border-neutral-200 dark:border-white/[0.08] p-6 sm:p-8 flex flex-col justify-between">
+          <div>
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-neutral-100 dark:bg-[#232325] text-neutral-700 dark:text-[#a1a1a6] text-xs font-medium border border-neutral-200 dark:border-white/[0.08] mb-5">
+              <ShieldCheck size={14} strokeWidth={1.5} className="text-blue-600 dark:text-blue-400" />
+              <span>Supervised LAN Examination</span>
             </div>
+
+            <h2 className="text-2xl font-semibold text-neutral-900 dark:text-[#ededed] tracking-tight mb-2">
+              Student Examination Portal
+            </h2>
+            <p className="text-sm text-neutral-600 dark:text-[#a1a1a6] leading-relaxed">
+              Sign in with your assigned roll number and examination password to open your batch waiting room and question paper.
+            </p>
+          </div>
+
+          <div className="mt-8 pt-5 border-t border-neutral-200 dark:border-white/[0.08] space-y-2.5 text-[13px] text-neutral-600 dark:text-[#a1a1a6]">
+            <p className="font-medium text-neutral-900 dark:text-[#ededed]">Before you start</p>
+            <p>• Switch between English and Bengali anytime during the exam.</p>
+            <p>• Answers save automatically as you work through questions.</p>
+            <p>• Avoid switching browser tabs while the exam is running.</p>
+          </div>
+        </div>
+
+        {/* Sign In Card */}
+        <div className="md:col-span-7 bg-white dark:bg-[#19191b] rounded-2xl border border-neutral-200 dark:border-white/[0.08] p-6 sm:p-8">
+          <div className="mb-6">
+            <h3 className="text-lg font-semibold text-neutral-900 dark:text-[#ededed]">
+              Sign in to your workspace
+            </h3>
+            <p className="text-[13px] text-neutral-500 dark:text-[#85858b] mt-0.5">
+              Enter the credentials provided by your instructor
+            </p>
+          </div>
+
+          {error && (
+            <InlineAlert
+              variant="error"
+              title="Cannot open examination session"
+              message={error}
+              onClose={() => setError('')}
+              className="mb-5"
+            />
           )}
 
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
-              <label className="block text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
-                Student ID (Roll Number)
+              <label className="block text-[13px] font-medium text-neutral-700 dark:text-[#a1a1a6] mb-1.5">
+                Student ID (Roll number)
               </label>
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400 dark:text-slate-500">
-                  <UserCircle size={19} />
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-neutral-400 dark:text-[#85858b]">
+                  <UserCircle size={17} strokeWidth={1.5} />
                 </div>
                 <input
                   type="text"
                   required
                   value={studentId}
                   onChange={(e) => setStudentId(e.target.value)}
-                  className="block w-full pl-10 pr-3.5 py-3 bg-slate-50 dark:bg-[#1e293b]/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-2xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-all font-bold text-sm"
+                  className="block w-full pl-10 pr-3.5 py-2.5 bg-neutral-50 dark:bg-[#232325] border border-neutral-200 dark:border-white/[0.08] text-neutral-900 dark:text-[#ededed] rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 transition-colors text-sm font-medium tabular-nums"
                   placeholder="e.g. 104"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
-                Examination Password
+              <label className="block text-[13px] font-medium text-neutral-700 dark:text-[#a1a1a6] mb-1.5">
+                Examination password
               </label>
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400 dark:text-slate-500">
-                  <KeyRound size={19} />
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-neutral-400 dark:text-[#85858b]">
+                  <KeyRound size={17} strokeWidth={1.5} />
                 </div>
                 <input
-                  type={showPassword ? "text" : "password"}
+                  type={showPassword ? 'text' : 'password'}
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="block w-full pl-10 pr-11 py-3 bg-slate-50 dark:bg-[#1e293b]/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-2xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500 transition-all font-bold text-sm"
+                  className="block w-full pl-10 pr-10 py-2.5 bg-neutral-50 dark:bg-[#232325] border border-neutral-200 dark:border-white/[0.08] text-neutral-900 dark:text-[#ededed] rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 transition-colors text-sm font-medium"
                   placeholder="e.g. SOUVICK@104"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(prev => !prev)}
-                  className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 focus:outline-none transition-colors"
-                  title={showPassword ? "Hide password" : "Show password"}
+                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-neutral-400 hover:text-neutral-700 dark:text-[#85858b] dark:hover:text-[#ededed] focus:outline-none transition-colors"
+                  title={showPassword ? 'Hide password' : 'Show password'}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
-                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  {showPassword ? <EyeOff size={17} strokeWidth={1.5} /> : <Eye size={17} strokeWidth={1.5} />}
                 </button>
               </div>
             </div>
-            
+
             <input type="hidden" value={examId} />
 
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full mt-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold py-3.5 px-4 rounded-2xl flex items-center justify-center gap-2 transition-all transform hover:scale-[1.01] active:scale-[0.99] shadow-md shadow-blue-500/20 disabled:opacity-70 disabled:cursor-not-allowed text-sm"
+              className="w-full mt-2 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-medium py-2.5 px-4 rounded-lg flex items-center justify-center gap-2 transition-[background-color,transform] duration-150 disabled:opacity-60 disabled:cursor-not-allowed text-sm focus:outline-none focus:ring-2 focus:ring-blue-600/40"
             >
-              {isLoading ? 'Authenticating Session...' : 'Enter Examination Workspace'}
-              {!isLoading && <ArrowRight size={18} />}
+              <span>{isLoading ? 'Verifying session...' : 'Enter Examination Workspace'}</span>
+              {!isLoading && <ArrowRight size={16} strokeWidth={1.75} />}
             </button>
           </form>
         </div>
