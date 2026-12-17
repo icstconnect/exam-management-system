@@ -1,10 +1,10 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { socket, API_BASE } from '../App';
-import { Languages, AlertTriangle, Clock, CheckCircle2, ChevronRight, X, Download, BookOpen, User, HelpCircle, Check, Award } from 'lucide-react';
+import { Languages, AlertTriangle, Clock, CheckCircle2, ChevronRight, X, Download, BookOpen, User, HelpCircle, Check, Award, Code2 } from 'lucide-react';
 import { downloadStudentQuestionPaperPdf } from '../utils/pdfGenerator';
 import { MatchQuestionViewer } from '../components/MatchQuestionViewer';
-import QuestionTextRenderer, { cleanMathDollars } from '../components/QuestionTextRenderer';
+import QuestionTextRenderer, { OptionTextRenderer, renderTextWithInlineCode, parseMarkdownBlocks, normalizeLanguage, highlightCodeSegment } from '../components/QuestionTextRenderer';
 import Breadcrumbs from '../components/Breadcrumbs';
 import { InlineAlert, useToast } from '../components/ToastProvider';
 
@@ -491,45 +491,117 @@ export default function ExamWorkspace() {
 
   const renderFitbQuestion = (q: Question) => {
     const text = getLocalizedText(q.question_text_en, q.question_text_bn, lang);
-    const parts = text.split(/_{2,}/);
-    
+    const blocks = parseMarkdownBlocks(text);
+    let runningBlankIdx = 0;
+
+    const renderBlankButton = (blankIdx: number, inCodeBlock = false) => {
+      const assignedOpt = fitbAnswers[q.question_id]?.[blankIdx];
+      const isActive = activeBlank?.qId === q.question_id && activeBlank?.bIdx === blankIdx;
+
+      return (
+        <span key={`blank-${blankIdx}`} className={`relative inline-block mx-1.5 ${inCodeBlock ? 'align-middle my-0.5' : 'translate-y-1.5'}`}>
+          <button
+            type="button"
+            onClick={() => setActiveBlank({ qId: q.question_id, bIdx: blankIdx })}
+            className={`${inCodeBlock ? 'min-w-[110px] px-2.5 py-0.5 text-sm' : 'min-w-[140px] px-4 py-1.5 pb-2 text-lg'} border-b-4 rounded-t-lg transition-colors text-center font-bold ${
+              isActive
+                ? 'border-blue-500 bg-blue-600 text-white ring-2 ring-blue-400'
+                : assignedOpt
+                  ? 'border-blue-400 dark:border-blue-500 bg-blue-50 dark:bg-blue-950/60 text-blue-900 dark:text-blue-200 hover:bg-blue-100 dark:hover:bg-blue-900/60'
+                  : inCodeBlock
+                    ? 'border-neutral-500 bg-[#2d2d30] text-neutral-300 hover:bg-[#3e3e42] border-dashed'
+                    : 'border-neutral-300 dark:border-neutral-700 bg-neutral-100 dark:bg-[#232325] text-neutral-500 dark:text-[#85858b] hover:bg-neutral-200 dark:hover:bg-[#2c2c2f] border-dashed'
+            }`}
+          >
+            {assignedOpt ? getFitbOptionText(assignedOpt) : 'Click to select'}
+          </button>
+          {assignedOpt && isActive && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                clearBlank(q.question_id, blankIdx);
+              }}
+              className="absolute -top-2.5 -right-2 bg-red-500 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs hover:bg-red-600 ring-2 ring-white"
+            >
+              <X size={12} />
+            </button>
+          )}
+        </span>
+      );
+    };
+
     return (
-      <div className="text-2xl font-semibold text-slate-900 dark:text-slate-100 mb-8 mt-2 leading-[3rem]">
-        {parts.map((part, idx) => {
-          if (idx === parts.length - 1) return <span key={idx}>{part}</span>;
-          
-          const assignedOpt = fitbAnswers[q.question_id]?.[idx];
-          const isActive = activeBlank?.qId === q.question_id && activeBlank?.bIdx === idx;
-          
-          return (
-            <span key={idx}>
-              {part}
-              <span className="relative inline-block mx-2 translate-y-2">
-                <button 
-                  onClick={() => setActiveBlank({ qId: q.question_id, bIdx: idx })}
-                  className={`min-w-[140px] px-4 py-1.5 pb-2 border-b-4 rounded-t-lg transition-all text-center text-lg font-bold shadow-sm ${
-                    isActive 
-                      ? 'border-blue-600 bg-blue-600 text-white ring-2 ring-blue-400 ring-offset-2 ring-offset-white dark:ring-offset-slate-900 shadow-md' 
-                      : assignedOpt 
-                        ? 'border-blue-400 dark:border-blue-500 bg-blue-50 dark:bg-blue-950/60 text-blue-900 dark:text-blue-200 hover:bg-blue-100 dark:hover:bg-blue-900/60' 
-                        : 'border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-700 hover:border-slate-400 border-dashed'
-                  }`}
-                >
-                  {assignedOpt ? getFitbOptionText(assignedOpt) : 'Click to select'}
-                </button>
-                {assignedOpt && isActive && (
-                  <button 
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      clearBlank(q.question_id, idx);
-                    }}
-                    className="absolute -top-3 -right-2 bg-red-500 text-white rounded-full w-6 h-6 flex items-center justify-center text-xs hover:bg-red-600 shadow-md ring-2 ring-white"
+      <div className="space-y-4 mb-6 mt-2">
+        {blocks.map((block, bIdx) => {
+          if (block.type === 'code') {
+            const normLang = normalizeLanguage(block.language);
+            const displayLang = (block.language || 'code').toUpperCase();
+            const codeLines = block.content.split('\n');
+
+            return (
+              <div key={bIdx} className="rounded-xl overflow-hidden border border-neutral-800 bg-[#1e1e1e] font-mono text-sm leading-relaxed">
+                <div className="flex items-center justify-between px-4 py-2 bg-[#252526] border-b border-white/[0.08] select-none">
+                  <div className="flex items-center gap-2">
+                    <div className="flex gap-1.5 mr-1.5">
+                      <div className="w-2.5 h-2.5 rounded-full bg-[#ff5f56]" />
+                      <div className="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]" />
+                      <div className="w-2.5 h-2.5 rounded-full bg-[#27c93f]" />
+                    </div>
+                    <Code2 size={14} className="text-[#9cdcfe]" />
+                    <span className="text-[11px] font-semibold tracking-wider text-[#cccccc] bg-[#1e1e1e] px-2 py-0.5 rounded border border-white/[0.08]">
+                      {displayLang}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex overflow-x-auto p-4 text-[#d4d4d4]">
+                  <div className="flex flex-col text-right pr-4 mr-4 text-[#858585] select-none border-r border-white/[0.08] font-mono text-xs leading-7 tabular-nums">
+                    {codeLines.map((_, lineNum) => (
+                      <span key={lineNum}>{lineNum + 1}</span>
+                    ))}
+                  </div>
+                  <div
+                    className={`flex-1 font-mono text-sm leading-7 language-${normLang}`}
+                    style={{ fontFamily: "'JetBrains Mono', 'Fira Code', Consolas, Menlo, monospace", whiteSpace: 'pre' }}
                   >
-                    <X size={14}/>
-                  </button>
-                )}
-              </span>
-            </span>
+                    {codeLines.map((line, lineIdx) => {
+                      const segments = line.split(/(_{2,})/g);
+                      return (
+                        <div key={lineIdx} className="min-h-[1.75rem]">
+                          {segments.map((seg, segIdx) => {
+                            if (/^_{2,}$/.test(seg)) {
+                              const currentIdx = runningBlankIdx++;
+                              return renderBlankButton(currentIdx, true);
+                            }
+                            if (!seg) return null;
+                            return (
+                              <span
+                                key={segIdx}
+                                dangerouslySetInnerHTML={{ __html: highlightCodeSegment(seg, block.language) }}
+                              />
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            );
+          }
+
+          const segments = block.content.split(/(_{2,})/g);
+          return (
+            <div key={bIdx} className="text-xl sm:text-2xl font-semibold text-neutral-900 dark:text-[#ededed] leading-[3rem] whitespace-pre-wrap">
+              {segments.map((seg, sIdx) => {
+                if (/^_{2,}$/.test(seg)) {
+                  const currentIdx = runningBlankIdx++;
+                  return renderBlankButton(currentIdx, false);
+                }
+                if (!seg) return null;
+                return <span key={sIdx}>{renderTextWithInlineCode(seg)}</span>;
+              })}
+            </div>
           );
         })}
       </div>
@@ -1033,7 +1105,7 @@ export default function ExamWorkspace() {
                                   }`}
                                 >
                                   <span className={`inline-block w-6 font-semibold ${isSelected ? 'text-blue-100' : 'text-neutral-400 dark:text-[#85858b]'}`}>{String.fromCharCode(65 + optIdx)}.</span>
-                                  {currentQuestion.question_type === 'TF' ? (lang === 'bn' ? (optionText === 'True' ? 'সত্য' : 'মিথ্যা') : optionText) : cleanMathDollars(optionText)}
+                                  {currentQuestion.question_type === 'TF' ? (lang === 'bn' ? (optionText === 'True' ? 'সত্য' : 'মিথ্যা') : optionText) : <OptionTextRenderer text={optionText} />}
                                 </button>
                               );
                             });
@@ -1170,7 +1242,7 @@ export default function ExamWorkspace() {
                           : 'bg-neutral-50 dark:bg-[#19191b] border-neutral-200 dark:border-white/[0.06] text-neutral-400 dark:text-[#5c5c63] cursor-not-allowed opacity-75'
                     }`}
                   >
-                    <span>{optText}</span>
+                    <span className="inline-flex items-center"><OptionTextRenderer text={optText} /></span>
                     {usage && (
                       <span className="text-[11px] font-mono bg-neutral-200 dark:bg-[#141415] text-neutral-600 dark:text-[#a1a1a6] px-1.5 py-0.5 rounded tabular-nums">
                         Q{usage.qIndex + 1}

@@ -181,3 +181,57 @@ input[type="number"] {
 .token.italic {
   font-style: italic;
 }
+
+/* VS Code Default Dark+ Color Scheme for HTML (language-markup) & CSS */
+.language-markup .token.tag {
+  color: #569cd6;
+  font-weight: 400;
+}
+
+.language-markup .token.tag > .token.punctuation,
+.language-markup .token.tag > .token.tag > .token.punctuation {
+  color: #808080;
+}
+
+.language-markup .token.attr-name {
+  color: #9cdcfe;
+}
+
+.language-markup .token.attr-value {
+  color: #ce9178;
+  font-weight: 400;
+}
+
+.language-markup .token.attr-value > .token.punctuation {
+  color: #ce9178;
+}
+
+.language-markup .token.attr-value > .token.punctuation.attr-equals {
+  color: #d4d4d4;
+}
+
+.language-markup .token.style-attr .token.property,
+.language-css .token.property {
+  color: #9cdcfe;
+}
+
+.language-markup .token.style-attr .token.punctuation {
+  color: #d4d4d4;
+}
+
+.language-markup .token.style-attr .token.attr-value > .token.punctuation:not(.attr-equals) {
+  color: #ce9178;
+}
+
+.language-css .token.selector {
+  color: #d7ba7d;
+}
+
+.language-css .token.string,
+.language-css .token.url {
+  color: #ce9178;
+}
+
+.language-css .token.punctuation {
+  color: #d4d4d4;
+}

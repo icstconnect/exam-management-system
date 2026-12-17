@@ -12,7 +12,7 @@ Last Updated: 2026-12-06
     - `ToastProvider.tsx` (`ToastProvider`, `useToast`, `InlineAlert`) — global toast queue + inline banner alerts (replaces native `alert()`).
     - `Breadcrumbs.tsx` — accessible breadcrumb trail rendered across Login, ExamWorkspace, and all TeacherDashboard tabs/sub-views.
     - `ConfirmModal.tsx` — accessible confirmation dialog (replaces native `window.confirm()`).
-    - `QuestionTextRenderer.tsx` — Markdown code blocks (PrismJS) + `$...$` cleanup.
+    - `QuestionTextRenderer.tsx` — Markdown IDE code blocks (`CodeBlock` with PrismJS VS Code Dark+ theme including `.language-markup` HTML & `.language-css` token colors), `InlineCodeChip`, `OptionTextRenderer`, `renderTextWithInlineCode`, and `$...$` math cleanup.
     - `MatchQuestionViewer.tsx` — SVG bezier Left-Right matching question interactive UI.
   - Fonts (`frontend/public/fonts/` & `frontend/src/index.css`): Local `Noto Sans Bengali` (`Regular` & `Bold`) loaded via `@font-face` for offline LAN rendering.
 - **Backend:** Node.js + Express 5 + TypeScript + Socket.IO (`backend/src/index.ts`, port `3001`)
@@ -60,9 +60,11 @@ Last Updated: 2026-12-06
 - `seed_dita_exam.js` — DITA with AI Half Yearly Examination
 - `seed_java_exam.js` — Java Question Set
 - `seed_html_css_practice_exam.js` — 25-mark bilingual HTML & CSS Practice Set (`V,VI Batch 1`), includes `assertNoAnswerLeaks` validation.
+- `seed_html_css_practice_exam_set2.js` — 25-mark bilingual HTML & CSS Practice Set 2 (`V,VI Batch 1`, `V,VI,VII Batch - 2`), uses fenced `html` snippet blocks and `assertNoAnswerLeaks` validation.
 - `seed_python_practice_exam.js` — 25-mark bilingual Python Practical Quiz (Up to If-Else Logic) assigned to `JDX IX,X` and `VIII,IX Batch - 1`, includes `assertNoAnswerLeaks` validation.
+- `seed_python_practice_exam_set2.js` — 25-mark bilingual Python Practical Quiz Set 2 assigned to `JDX IX,X` and `VIII,IX Batch - 1`, includes `assertNoAnswerLeaks` validation and fenced `python` snippets across MCQ, FITB, and TF.
 
 ## 5. Installed Skills & Tooling
 - **Unslop Skill:** `.agents/skills/unslop/SKILL.md` (and global `C:/Users/icstc/.gemini/config/skills/unslop/SKILL.md`), using root `playwright` dev dependency + Chromium (`C:\Users\icstc\AppData\Local\ms-playwright\chromium-1255`). Note: `ffmpeg` is not yet on system `PATH` for `.mp4` story export.
-  - **Viewport-Locked Desktop Layout (Zero Full-Page Scroll):** All pages (`Login`, `ExamWorkspace`, and all 5 `TeacherDashboard` tabs — `Live Monitor`, `Students`, `Batches`, `Examinations` + Question Builder, `Results`) use viewport-bounded split/pane containers (`lg:h-[calc(100vh-15.25rem)]` inside `TeacherDashboard` with `lg:h-[calc(100vh-10.75rem)]` sidebar; `lg:h-[calc(100vh-10.75rem)]` on `ExamWorkspace`) with sticky headers/controls and independent internal `overflow-y-auto` scroll regions (`scrollHeight === innerHeight` on `1440×900` & `1280×800`).
+  - **Viewport-Locked Desktop Layout (Zero Full-Page Scroll):** All pages (`Login`, `ExamWorkspace`, and all 5 `TeacherDashboard` tabs — 3-pane `Live Monitor` (`lg:h-[calc(100vh-13.25rem)]`) with a compact, non-scrollable (`lg:overflow-hidden`) `Examination Monitor` control column + full-height internally scrollable `Student Live Monitor`, `Students`, `Batches`, `Examinations` + Question Builder, `Results`) use viewport-bounded split/pane containers (`lg:h-[calc(100vh-13.25rem)]` / `lg:h-[calc(100vh-15.25rem)]` inside `TeacherDashboard` with `lg:h-[calc(100vh-10.75rem)]` sidebar; `lg:h-[calc(100vh-10.75rem)]` on `ExamWorkspace`) with sticky headers/controls and independent internal `overflow-y-auto` scroll regions (`scrollHeight === innerHeight` on `1440×900`, `1366×650`, & `1366×600`).
 - **UI Design Direction (Unslop):** Graphite neutral surfaces (`#fafafa`/`#ffffff` light, `#0f0f10`/`#141415`/`#19191b`/`#232325` dark), cobalt accent (`#2563eb`), `tabular-nums`, quiet hairline borders, sidebar + fluid workspace layout, no purple/violet gradients, no emojis in UI, no native `alert`/`confirm`.

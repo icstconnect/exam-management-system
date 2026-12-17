@@ -22,9 +22,10 @@ interface QuestionTextRendererProps {
   className?: string;
   codeBlockClassName?: string;
   textSize?: string;
+  compact?: boolean;
 }
 
-interface ParsedBlock {
+export interface ParsedBlock {
   type: 'text' | 'code';
   content: string;
   language?: string;
@@ -33,7 +34,7 @@ interface ParsedBlock {
 /**
  * Parses markdown string into non-code text blocks and fenced code blocks (```lang ... ```)
  */
-function parseMarkdownBlocks(input: string): ParsedBlock[] {
+export function parseMarkdownBlocks(input: string): ParsedBlock[] {
   if (!input) return [];
 
   const blocks: ParsedBlock[] = [];
@@ -78,7 +79,7 @@ function parseMarkdownBlocks(input: string): ParsedBlock[] {
 /**
  * Map aliases to Prism languages
  */
-function normalizeLanguage(lang?: string): string {
+export function normalizeLanguage(lang?: string): string {
   if (!lang) return 'java';
   const l = lang.toLowerCase();
   if (l === 'js') return 'javascript';
@@ -90,10 +91,24 @@ function normalizeLanguage(lang?: string): string {
   return l;
 }
 
+/** Highlights a code fragment using PrismJS with safe HTML escaping fallback. */
+export function highlightCodeSegment(code: string, language?: string): string {
+  const normLang = normalizeLanguage(language);
+  try {
+    const prismLang = Prism.languages[normLang] || Prism.languages.java || Prism.languages.clike;
+    return Prism.highlight(code, prismLang, normLang);
+  } catch (e) {
+    return code
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+}
+
 /**
  * Custom CodeBlock Component with VS Code Dark+ styling, Copy Button, Language Badge, and Prism Syntax Highlighting
  */
-const CodeBlock: React.FC<{ code: string; language: string }> = ({ code, language }) => {
+const CodeBlock: React.FC<{ code: string; language: string; compact?: boolean }> = ({ code, language, compact = false }) => {
   const [copied, setCopied] = useState(false);
 
   const normLang = normalizeLanguage(language);
@@ -123,17 +138,17 @@ const CodeBlock: React.FC<{ code: string; language: string }> = ({ code, languag
   const lines = code.split('\n');
 
   return (
-    <div className="my-5 rounded-2xl overflow-hidden border border-slate-800 bg-[#1e1e1e] shadow-xl font-mono text-sm leading-relaxed">
+    <div className={`${compact ? 'my-2.5 rounded-xl text-xs' : 'my-4 rounded-xl text-sm'} overflow-hidden border border-neutral-800 bg-[#1e1e1e] font-mono leading-relaxed`}>
       {/* IDE Header Bar */}
-      <div className="flex items-center justify-between px-4 py-2.5 bg-[#252526] border-b border-slate-800/80 select-none">
+      <div className={`flex items-center justify-between ${compact ? 'px-3 py-1.5' : 'px-4 py-2'} bg-[#252526] border-b border-white/[0.08] select-none`}>
         <div className="flex items-center gap-2">
-          <div className="flex gap-1.5 mr-2">
-            <div className="w-3 h-3 rounded-full bg-[#ff5f56]" />
-            <div className="w-3 h-3 rounded-full bg-[#ffbd2e]" />
-            <div className="w-3 h-3 rounded-full bg-[#27c93f]" />
+          <div className="flex gap-1.5 mr-1.5">
+            <div className="w-2.5 h-2.5 rounded-full bg-[#ff5f56]" />
+            <div className="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]" />
+            <div className="w-2.5 h-2.5 rounded-full bg-[#27c93f]" />
           </div>
-          <Code2 size={15} className="text-amber-400" />
-          <span className="text-xs font-bold tracking-wider text-slate-300 bg-slate-800/80 px-2.5 py-0.5 rounded-md border border-slate-700">
+          <Code2 size={14} className="text-[#9cdcfe]" />
+          <span className="text-[11px] font-semibold tracking-wider text-[#cccccc] bg-[#1e1e1e] px-2 py-0.5 rounded border border-white/[0.08]">
             {displayLangName}
           </span>
         </div>
@@ -141,17 +156,17 @@ const CodeBlock: React.FC<{ code: string; language: string }> = ({ code, languag
         <button
           onClick={handleCopy}
           type="button"
-          className="flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition-all border border-slate-700 shadow-sm active:scale-95"
+          className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-[#cccccc] hover:text-white bg-[#2d2d30] hover:bg-[#3e3e42] rounded transition-colors border border-white/[0.08]"
           title="Copy code to clipboard"
         >
           {copied ? (
             <>
-              <Check size={14} className="text-green-400" />
-              <span className="text-green-400 font-bold">Copied!</span>
+              <Check size={12} className="text-emerald-400" />
+              <span className="text-emerald-400 font-semibold">Copied</span>
             </>
           ) : (
             <>
-              <Copy size={14} className="text-slate-400" />
+              <Copy size={12} className="text-[#a1a1a6]" />
               <span>Copy</span>
             </>
           )}
@@ -159,9 +174,9 @@ const CodeBlock: React.FC<{ code: string; language: string }> = ({ code, languag
       </div>
 
       {/* Code Area with Line Numbers & Horizontal Scroll */}
-      <div className="flex overflow-x-auto p-4 text-[#d4d4d4] scrollbar-thin scrollbar-thumb-slate-700 scrollbar-track-transparent">
+      <div className={`flex overflow-x-auto ${compact ? 'p-3' : 'p-4'} text-[#d4d4d4]`}>
         {/* Line Numbers */}
-        <div className="flex flex-col text-right pr-4 mr-4 text-slate-600 select-none border-r border-slate-800 font-mono text-xs leading-6">
+        <div className={`flex flex-col text-right ${compact ? 'pr-3 mr-3' : 'pr-4 mr-4'} text-[#858585] select-none border-r border-white/[0.08] font-mono text-xs leading-6 tabular-nums`}>
           {lines.map((_, idx) => (
             <span key={idx}>{idx + 1}</span>
           ))}
@@ -169,7 +184,7 @@ const CodeBlock: React.FC<{ code: string; language: string }> = ({ code, languag
 
         {/* Code Content */}
         <pre
-          className="font-mono text-sm leading-6 tracking-normal flex-1"
+          className={`font-mono ${compact ? 'text-xs' : 'text-sm'} leading-6 tracking-normal flex-1`}
           style={{
             fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, Menlo, Monaco, 'Courier New', monospace",
             whiteSpace: 'pre',
@@ -186,6 +201,67 @@ const CodeBlock: React.FC<{ code: string; language: string }> = ({ code, languag
       </div>
     </div>
   );
+};
+
+/**
+ * Highlights an inline code snippet in VS Code Dark+ colors (auto-detects HTML markup vs generic code).
+ */
+export const InlineCodeChip: React.FC<{ code: string; className?: string }> = ({ code, className = '' }) => {
+  const trimmed = code.trim();
+  const looksLikeHtml = /<\/?[a-zA-Z!][a-zA-Z0-9-]*/.test(trimmed) || /\bstyle\s*=/.test(trimmed);
+
+  if (looksLikeHtml) {
+    let highlighted = trimmed;
+    try {
+      highlighted = Prism.highlight(trimmed, Prism.languages.markup, 'markup');
+    } catch (e) {
+      highlighted = trimmed.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    return (
+      <code
+        className={`language-markup inline-block bg-[#1e1e1e] text-[#d4d4d4] px-2 py-0.5 rounded-md border border-neutral-700/80 font-mono text-[0.86em] align-middle leading-snug ${className}`}
+        style={{ fontFamily: "'JetBrains Mono', 'Fira Code', Consolas, Menlo, monospace" }}
+        dangerouslySetInnerHTML={{ __html: highlighted }}
+      />
+    );
+  }
+
+  return (
+    <code
+      className={`inline-block bg-[#1e1e1e] text-[#dcdcaa] px-2 py-0.5 rounded-md border border-neutral-700/80 font-mono text-[0.86em] align-middle leading-snug ${className}`}
+      style={{ fontFamily: "'JetBrains Mono', 'Fira Code', Consolas, Menlo, monospace" }}
+    >
+      {code}
+    </code>
+  );
+};
+
+/**
+ * Renders prose containing single-backtick inline code snippets (`...`) and math cleanup.
+ */
+export function renderTextWithInlineCode(text: string): React.ReactNode {
+  const cleaned = cleanMathDollars(text);
+  const segments = cleaned.split(/(`[^`]+`)/g);
+  return segments.map((seg, i) => {
+    if (seg.startsWith('`') && seg.endsWith('`') && seg.length > 2) {
+      return <InlineCodeChip key={i} code={seg.slice(1, -1)} />;
+    }
+    return <React.Fragment key={i}>{seg}</React.Fragment>;
+  });
+}
+
+/**
+ * Renders MCQ/option text cleanly: standalone HTML tags render as VS Code Dark+ highlighted chips,
+ * and mixed prose/backtick spans render inline highlighted chips.
+ */
+export const OptionTextRenderer: React.FC<{ text: string }> = ({ text }) => {
+  const cleaned = cleanMathDollars(text || '');
+  const trimmed = cleaned.trim();
+  const isStandaloneHtml = /^<[a-zA-Z!/][^]*>$/.test(trimmed) && !trimmed.includes(' / ');
+  if (isStandaloneHtml) {
+    return <InlineCodeChip code={trimmed} className="text-[0.92em] px-2.5 py-1" />;
+  }
+  return <>{renderTextWithInlineCode(cleaned)}</>;
 };
 
 /**
@@ -218,7 +294,8 @@ export function cleanMathDollars(input: string): string {
 export const QuestionTextRenderer: React.FC<QuestionTextRendererProps> = ({
   text,
   className = '',
-  textSize = 'text-xl'
+  textSize = 'text-xl',
+  compact = false
 }) => {
   if (!text) return null;
 
@@ -234,6 +311,7 @@ export const QuestionTextRenderer: React.FC<QuestionTextRendererProps> = ({
               key={idx}
               code={block.content}
               language={block.language || 'java'}
+              compact={compact}
             />
           );
         }
@@ -241,9 +319,9 @@ export const QuestionTextRenderer: React.FC<QuestionTextRendererProps> = ({
         return (
           <div
             key={idx}
-            className={`${textSize} font-semibold text-slate-900 dark:text-slate-100 leading-relaxed whitespace-pre-wrap my-2`}
+            className={`${textSize} font-semibold text-neutral-900 dark:text-[#ededed] leading-relaxed whitespace-pre-wrap my-1.5`}
           >
-            {cleanMathDollars(block.content)}
+            {renderTextWithInlineCode(block.content)}
           </div>
         );
       })}

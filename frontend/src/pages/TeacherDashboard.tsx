@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { socket, API_BASE } from '../App';
-import { Users, Play, Unlock, UserPlus, BookOpen, Plus, AlertTriangle, ArrowLeft, Trash2, Square, CheckSquare, Award, Download, Lock, Edit, Eye, EyeOff, X, ChevronLeft, ChevronRight, RotateCcw, Search, Shuffle, Layers, ArrowRightLeft, FileText, List, LayoutGrid, Maximize2, Loader2, Send, CheckCircle2, Menu } from 'lucide-react';
+import { Users, Play, Unlock, UserPlus, BookOpen, Plus, AlertTriangle, ArrowLeft, Trash2, Square, CheckSquare, Award, Download, Lock, Edit, Eye, EyeOff, X, ChevronLeft, ChevronRight, RotateCcw, Search, Shuffle, Layers, ArrowRightLeft, FileText, List, LayoutGrid, Maximize2, Loader2, Send, CheckCircle2, Menu, Code2 } from 'lucide-react';
 import { downloadTeacherQuestionPaperPdf, downloadExamScorecardPdf } from '../utils/pdfGenerator';
 import Breadcrumbs, { type BreadcrumbItem } from '../components/Breadcrumbs';
 import { InlineAlert, useToast } from '../components/ToastProvider';
 import ConfirmModal from '../components/ConfirmModal';
+import QuestionTextRenderer, { OptionTextRenderer } from '../components/QuestionTextRenderer';
 
 interface StudentSession {
   session_id: string;
@@ -177,6 +178,7 @@ export default function TeacherDashboard() {
   
   // Section & Question Builder State
   const [builderSections, setBuilderSections] = useState<Section[]>([]);
+  const [showAddSectionForm, setShowAddSectionForm] = useState(false);
   const [newSectionForm, setNewSectionForm] = useState({
     title: '',
     section_marks: 20,
@@ -244,6 +246,8 @@ export default function TeacherDashboard() {
   const [activeSectionId, setActiveSectionId] = useState<string | null>(null);
   const [questionForm, setQuestionForm] = useState({ 
     text_en: '', text_bn: '', 
+    snippet_lang: 'none' as 'none' | 'html' | 'python',
+    snippet_code: '',
     options: ['', '', '', ''], 
     correct_answer: '', 
     marks: 1, 
@@ -1128,10 +1132,15 @@ export default function TeacherDashboard() {
     try {
       const res = await fetch(`${API_BASE}/api/exams/${exam_id}/sections`);
       if (res.ok) {
-        const data = await res.json();
+        const raw = await res.json();
+        const data = [...(Array.isArray(raw) ? raw : [])].sort((a: Section, b: Section) =>
+          (a.title || '').localeCompare(b.title || '', undefined, { numeric: true })
+        );
         setBuilderSections(data);
-        if (!activeSectionId && data.length > 0) {
-          setActiveSectionId(data[0].section_id);
+        if (data.length > 0) {
+          setActiveSectionId(prev => (prev && data.some((s: Section) => s.section_id === prev) ? prev : data[0].section_id));
+        } else {
+          setActiveSectionId('');
         }
       }
     } catch (e) { console.error(e); }
@@ -1139,7 +1148,11 @@ export default function TeacherDashboard() {
 
   useEffect(() => {
     if (selectedExamIdBuilder) {
+      setShowAddSectionForm(false);
       fetchSections(selectedExamIdBuilder);
+    } else {
+      setActiveSectionId('');
+      setEditingQuestionId(null);
     }
   }, [selectedExamIdBuilder]);
 
@@ -1166,6 +1179,7 @@ export default function TeacherDashboard() {
           total_questions_expected: 10,
           marks_per_question: 2
         });
+        setShowAddSectionForm(false);
         fetchSections(selectedExamIdBuilder);
         fetchData();
       }
@@ -1207,6 +1221,7 @@ export default function TeacherDashboard() {
       });
       if (res.ok) {
         setEditingSection(null);
+        setShowAddSectionForm(false);
         fetchSections(selectedExamIdBuilder);
         fetchData();
         showToast({ variant: 'success', title: 'Section updated', message: `Updated section "${editSectionForm.title}".` });
@@ -1257,6 +1272,8 @@ export default function TeacherDashboard() {
           setQuestionForm({
             text_en: '',
             text_bn: '',
+            snippet_lang: 'none',
+            snippet_code: '',
             options: ['', '', '', ''],
             correct_answer: '',
             marks: 1,
@@ -1336,6 +1353,26 @@ export default function TeacherDashboard() {
     });
   };
 
+  const extractCodeSnippet = (rawText: string) => {
+    const text = rawText || '';
+    const match = text.match(/```(html|python|py)\s*\r?\n([\s\S]*?)```/i);
+    if (!match) {
+      return { cleanText: text, snippetLang: 'none' as const, snippetCode: '' };
+    }
+    const rawLang = match[1].toLowerCase();
+    const snippetLang = (rawLang === 'py' ? 'python' : rawLang) as 'html' | 'python';
+    const snippetCode = (match[2] || '').replace(/^\r?\n|\r?\n$/g, '');
+    const cleanText = text.replace(match[0], '').trim();
+    return { cleanText, snippetLang, snippetCode };
+  };
+
+  const combineTextAndSnippet = (baseText: string, lang: 'none' | 'html' | 'python', code: string) => {
+    const trimmedBase = (baseText || '').trimEnd();
+    const cleanCode = (code || '').replace(/^\r?\n|\r?\n$/g, '');
+    if (lang === 'none' || !cleanCode.trim()) return trimmedBase;
+    return trimmedBase ? `${trimmedBase}\n\`\`\`${lang}\n${cleanCode}\n\`\`\`` : `\`\`\`${lang}\n${cleanCode}\n\`\`\``;
+  };
+
   const handleSaveQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedExamIdBuilder || !activeSectionId) return;
@@ -1373,6 +1410,11 @@ export default function TeacherDashboard() {
       payloadAnswer = JSON.stringify(correctMap);
     }
 
+    const finalTextEn = combineTextAndSnippet(questionForm.text_en, questionForm.snippet_lang, questionForm.snippet_code);
+    const finalTextBn = questionForm.text_bn.trim()
+      ? combineTextAndSnippet(questionForm.text_bn, questionForm.snippet_lang, questionForm.snippet_code)
+      : '';
+
     try {
       let res;
       if (editingQuestionId) {
@@ -1380,8 +1422,8 @@ export default function TeacherDashboard() {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            question_text_en: questionForm.text_en,
-            question_text_bn: questionForm.text_bn,
+            question_text_en: finalTextEn,
+            question_text_bn: finalTextBn,
             options_json: payloadOptions,
             correct_answer: payloadAnswer,
             marks: questionForm.marks
@@ -1395,8 +1437,8 @@ export default function TeacherDashboard() {
             exam_id: selectedExamIdBuilder,
             section_id: activeSectionId,
             question_type: currentSection.section_type,
-            question_text_en: questionForm.text_en,
-            question_text_bn: questionForm.text_bn,
+            question_text_en: finalTextEn,
+            question_text_bn: finalTextBn,
             options_json: payloadOptions,
             correct_answer: payloadAnswer,
             marks: questionForm.marks
@@ -1410,6 +1452,8 @@ export default function TeacherDashboard() {
         setQuestionForm({
           text_en: '',
           text_bn: '',
+          snippet_lang: 'none',
+          snippet_code: '',
           options: ['', '', '', ''],
           correct_answer: '',
           marks: 1,
@@ -1460,9 +1504,16 @@ export default function TeacherDashboard() {
       } catch(e) {}
     }
 
+    const extractedEn = extractCodeSnippet(q.question_text_en || '');
+    const extractedBn = extractCodeSnippet(q.question_text_bn || '');
+    const detectedLang = extractedEn.snippetLang !== 'none' ? extractedEn.snippetLang : extractedBn.snippetLang;
+    const detectedCode = extractedEn.snippetLang !== 'none' ? extractedEn.snippetCode : extractedBn.snippetCode;
+
     setQuestionForm({
-      text_en: q.question_text_en,
-      text_bn: q.question_text_bn,
+      text_en: extractedEn.cleanText,
+      text_bn: extractedBn.cleanText,
+      snippet_lang: detectedLang,
+      snippet_code: detectedCode,
       options: opts,
       correct_answer: q.correct_answer,
       marks: q.marks,
@@ -1749,7 +1800,7 @@ export default function TeacherDashboard() {
       } catch(e) {}
     }
 
-    return <span className="font-semibold break-words whitespace-pre-wrap">{rawVal}</span>;
+    return <span className="font-semibold break-words whitespace-pre-wrap"><OptionTextRenderer text={String(rawVal)} /></span>;
   };
 
   const runScorecardStats = useMemo(() => {
@@ -2044,9 +2095,9 @@ export default function TeacherDashboard() {
       </aside>
 
       {/* Main Fluid Content Area */}
-      <div className="flex-1 min-w-0 w-full space-y-5">
+      <div className="flex-1 min-w-0 w-full space-y-3">
         {/* Top Breadcrumb & Mobile Menu Header */}
-        <div className="bg-white dark:bg-[#19191b] px-4 sm:px-5 py-3.5 rounded-xl border border-neutral-200 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
+        <div className="bg-white dark:bg-[#19191b] px-4 py-2.5 rounded-xl border border-neutral-200 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -2072,251 +2123,256 @@ export default function TeacherDashboard() {
       {/* 1. MONITOR TAB */}
       {/* ========================================================================= */}
       {activeTab === 'MONITOR' && (
-        <div className="lg:h-[calc(100vh-15.25rem)] lg:overflow-hidden flex flex-col gap-3">
-          {/* Compact Overview Metrics Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 shrink-0">
-            <div className="bg-white dark:bg-[#19191b] px-4 py-2.5 rounded-xl border border-neutral-200 dark:border-white/[0.08] flex items-center justify-between gap-2">
-              <div>
-                <p className="text-[11px] text-neutral-500 dark:text-[#85858b]">Students</p>
-                <p className="text-xs text-neutral-400 dark:text-[#85858b] tabular-nums">{batchesList.length} batches</p>
-              </div>
-              <p className="text-xl font-semibold text-neutral-900 dark:text-[#ededed] tabular-nums">{students.length}</p>
-            </div>
-            <div className="bg-white dark:bg-[#19191b] px-4 py-2.5 rounded-xl border border-neutral-200 dark:border-white/[0.08] flex items-center justify-between gap-2">
-              <div>
-                <p className="text-[11px] text-neutral-500 dark:text-[#85858b]">Published Sets</p>
-                <p className="text-xs text-neutral-400 dark:text-[#85858b] tabular-nums">{examsList.length} created</p>
-              </div>
-              <p className="text-xl font-semibold text-neutral-900 dark:text-[#ededed] tabular-nums">{publishedExamsCount}</p>
-            </div>
-            <div className="bg-white dark:bg-[#19191b] px-4 py-2.5 rounded-xl border border-neutral-200 dark:border-white/[0.08] flex items-center justify-between gap-2">
-              <div>
-                <p className="text-[11px] text-neutral-500 dark:text-[#85858b]">Active in Batch</p>
-                <p className="text-xs text-neutral-400 dark:text-[#85858b] tabular-nums">Of {studentsSession.length} total</p>
-              </div>
-              <p className="text-xl font-semibold text-blue-600 dark:text-blue-400 tabular-nums">{activeExamineesCount}</p>
-            </div>
-            <div className="bg-white dark:bg-[#19191b] px-4 py-2.5 rounded-xl border border-neutral-200 dark:border-white/[0.08] flex items-center justify-between gap-2">
-              <div>
-                <p className="text-[11px] text-neutral-500 dark:text-[#85858b]">Historical Runs</p>
-                <p className="text-xs text-neutral-400 dark:text-[#85858b]">In Results</p>
-              </div>
-              <p className="text-xl font-semibold text-neutral-900 dark:text-[#ededed] tabular-nums">{examRunsTotal || examRuns.length}</p>
-            </div>
-          </div>
-
-          {!socketConnected && (
-            <div className="shrink-0">
-              <InlineAlert
-                variant="warning"
-                title="Real-time connection interrupted"
-                message="Waiting to reconnect to the LAN examination server. Live student status updates will resume automatically."
-              />
-            </div>
-          )}
-
-          {/* Exam Selector & Controls */}
-          <div className="bg-white dark:bg-[#19191b] px-4 py-3 rounded-xl border border-neutral-200 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-4 shrink-0">
-            <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[280px]">
-              {/* Examination Selector */}
-              <div className="flex-1 min-w-[210px]">
-                <label className="block text-[11px] font-medium text-neutral-500 dark:text-[#85858b] mb-1">
-                  Examination to monitor
-                </label>
-                <select
-                  value={selectedMonitorExamId}
-                  onChange={(e) => handleSelectMonitorExam(e.target.value)}
-                  className="w-full px-3 py-2 bg-neutral-50 dark:bg-[#232325] border border-neutral-200 dark:border-white/[0.08] rounded-lg font-medium text-neutral-900 dark:text-[#ededed] text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-600/30"
-                >
-                  {examsList.map(e => (
-                    <option key={e.exam_id} value={e.exam_id} className="dark:bg-[#19191b]">
-                      {e.title}
-                    </option>
-                  ))}
-                </select>
+        <div className="lg:h-[calc(100vh-13.25rem)] lg:overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-3">
+          {/* Left Pane: Examination Monitor (Controls, Metrics & Global Stop) — non-scrollable on desktop */}
+          <div className="lg:col-span-4 xl:col-span-3 bg-white dark:bg-[#19191b] rounded-xl border border-neutral-200 dark:border-white/[0.08] flex flex-col lg:h-full min-h-0 lg:overflow-hidden p-2.5 justify-between gap-1.5 transition-colors">
+            <div className="space-y-1.5">
+              {/* Header + Live Run Status */}
+              <div className="flex items-center justify-between gap-2 pb-1 border-b border-neutral-200 dark:border-white/[0.08]">
+                <div>
+                  <h3 className="text-sm font-semibold text-neutral-900 dark:text-[#ededed] leading-tight">Examination Monitor</h3>
+                  <p className="hidden 2xl:block text-[11px] text-neutral-500 dark:text-[#85858b]">Exam &amp; batch control</p>
+                </div>
+                <span className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full border ${
+                  monitorBatchStatus === 'STARTED'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                    : monitorBatchStatus === 'PAUSED'
+                      ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                      : 'bg-neutral-100 dark:bg-[#232325] text-neutral-700 dark:text-[#a1a1a6] border-neutral-200 dark:border-white/[0.08]'
+                }`}>
+                  {monitorBatchStatus}
+                </span>
               </div>
 
-              {/* Target Batch Selector */}
-              <div className="flex-1 min-w-[180px]">
-                <label className="block text-[11px] font-medium text-neutral-500 dark:text-[#85858b] mb-1">
-                  Target batch <span className="text-red-500">*</span>
-                </label>
-                <select
-                  value={selectedMonitorBatch}
-                  onChange={(e) => handleSelectMonitorBatch(e.target.value)}
-                  className={`w-full px-3 py-2 bg-neutral-50 dark:bg-[#232325] border rounded-lg font-medium text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-600/30 ${
-                    !selectedMonitorBatch 
-                      ? 'border-amber-400 dark:border-amber-700 text-amber-800 dark:text-amber-300' 
-                      : 'border-neutral-200 dark:border-white/[0.08] text-neutral-900 dark:text-[#ededed]'
-                  }`}
-                >
-                  {currentExamAssignedBatches.length > 1 && (
-                    <option value="" className="dark:bg-[#19191b]">-- Select Target Batch --</option>
-                  )}
-                  {currentExamAssignedBatches.map(b => (
-                    <option key={b} value={b} className="dark:bg-[#19191b]">
-                      {b}
-                    </option>
-                  ))}
-                  {currentExamAssignedBatches.length === 0 && (
-                    <option value="" className="dark:bg-[#19191b]">No batches assigned</option>
-                  )}
-                </select>
+              {/* Compact 2x2 Metrics Grid */}
+              <div className="grid grid-cols-2 gap-1 text-[11px] tabular-nums">
+                <div className="px-2 py-0.5 rounded-md bg-blue-50/70 dark:bg-blue-950/35 border border-blue-200/80 dark:border-blue-900/60 flex items-center justify-between gap-1">
+                  <span className="text-neutral-500 dark:text-[#a1a1a6]">Active</span>
+                  <span className="font-semibold text-blue-600 dark:text-blue-400">{activeExamineesCount}/{studentsSession.length}</span>
+                </div>
+                <div className="px-2 py-0.5 rounded-md bg-neutral-50 dark:bg-[#232325] border border-neutral-200 dark:border-white/[0.08] flex items-center justify-between gap-1">
+                  <span className="text-neutral-500 dark:text-[#85858b]">Published</span>
+                  <span className="font-semibold text-neutral-900 dark:text-[#ededed]">{publishedExamsCount}/{examsList.length}</span>
+                </div>
+                <div className="px-2 py-0.5 rounded-md bg-neutral-50 dark:bg-[#232325] border border-neutral-200 dark:border-white/[0.08] flex items-center justify-between gap-1">
+                  <span className="text-neutral-500 dark:text-[#85858b]">Students</span>
+                  <span className="font-semibold text-neutral-900 dark:text-[#ededed]">{students.length}</span>
+                </div>
+                <div className="px-2 py-0.5 rounded-md bg-neutral-50 dark:bg-[#232325] border border-neutral-200 dark:border-white/[0.08] flex items-center justify-between gap-1">
+                  <span className="text-neutral-500 dark:text-[#85858b]">Runs</span>
+                  <span className="font-semibold text-neutral-900 dark:text-[#ededed]">{examRunsTotal || examRuns.length}</span>
+                </div>
               </div>
-            </div>
 
-            {selectedMonitorExam && (
-              <div className="flex flex-wrap items-center gap-2.5">
-                <div className="bg-neutral-50 dark:bg-[#232325] px-3.5 py-1.5 rounded-lg border border-neutral-200 dark:border-white/[0.08] text-center">
-                  <p className="text-[10px] text-neutral-500 dark:text-[#85858b]">Remaining time</p>
-                  <p className="text-base font-semibold text-neutral-900 dark:text-[#ededed] tabular-nums leading-tight">
-                    {!selectedMonitorBatch ? '--:--' : formatTimer(examSecondsLeft, monitorBatchStatus)}
-                  </p>
+              {!socketConnected && (
+                <div role="alert" className="px-2 py-1 rounded-md bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-200 text-[11px] flex items-center gap-1.5">
+                  <AlertTriangle size={12} className="shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span className="truncate font-medium">Socket disconnected — reconnecting...</span>
+                </div>
+              )}
+
+              {/* Examination & Target Batch Selectors */}
+              <div className="space-y-1">
+                <div>
+                  <label className="block text-[11px] font-medium text-neutral-500 dark:text-[#85858b] mb-0.5">
+                    Examination to monitor
+                  </label>
+                  <select
+                    value={selectedMonitorExamId}
+                    onChange={(e) => handleSelectMonitorExam(e.target.value)}
+                    className="w-full px-2 py-1 bg-neutral-50 dark:bg-[#232325] border border-neutral-200 dark:border-white/[0.08] rounded-lg font-medium text-neutral-900 dark:text-[#ededed] text-xs focus:outline-none focus:ring-2 focus:ring-blue-600/30"
+                  >
+                    {examsList.map(e => (
+                      <option key={e.exam_id} value={e.exam_id} className="dark:bg-[#19191b]">
+                        {e.title}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
-                {selectedMonitorBatch && (
-                  <button
-                    type="button"
-                    onClick={handleToggleFullscreenPolicy}
-                    title={fullscreenEnforced ? 'Disable fullscreen enforcement for this batch' : 'Enable fullscreen enforcement for this batch'}
-                    className={`px-3.5 py-2 rounded-xl font-bold text-xs flex items-center gap-2 transition-all border shadow-sm ${
-                      fullscreenEnforced
-                        ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100'
-                        : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-white/[0.08] text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                <div>
+                  <label className="block text-[11px] font-medium text-neutral-500 dark:text-[#85858b] mb-0.5">
+                    Target batch <span className="text-red-500">*</span>
+                  </label>
+                  <select
+                    value={selectedMonitorBatch}
+                    onChange={(e) => handleSelectMonitorBatch(e.target.value)}
+                    className={`w-full px-2 py-1 bg-neutral-50 dark:bg-[#232325] border rounded-lg font-medium text-xs focus:outline-none focus:ring-2 focus:ring-blue-600/30 ${
+                      !selectedMonitorBatch
+                        ? 'border-amber-400 dark:border-amber-700 text-amber-800 dark:text-amber-300'
+                        : 'border-neutral-200 dark:border-white/[0.08] text-neutral-900 dark:text-[#ededed]'
                     }`}
                   >
-                    <Maximize2 size={15} />
-                    <span>Fullscreen:</span>
-                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold tracking-wide ${
-                      fullscreenEnforced ? 'bg-indigo-600 text-white' : 'bg-slate-300 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
-                    }`}>
-                      {fullscreenEnforced ? 'ON' : 'OFF'}
-                    </span>
-                  </button>
-                )}
+                    {currentExamAssignedBatches.length > 1 && (
+                      <option value="" className="dark:bg-[#19191b]">-- Select Target Batch --</option>
+                    )}
+                    {currentExamAssignedBatches.map(b => (
+                      <option key={b} value={b} className="dark:bg-[#19191b]">
+                        {b}
+                      </option>
+                    ))}
+                    {currentExamAssignedBatches.length === 0 && (
+                      <option value="" className="dark:bg-[#19191b]">No batches assigned</option>
+                    )}
+                  </select>
+                </div>
+              </div>
 
-                {monitorBatchStatus === 'DRAFT' && (
-                  <span className="px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 text-xs font-medium">
-                    Draft exam — publish before starting
-                  </span>
-                )}
+              {/* Timer + Fullscreen Policy + Action Controls */}
+              {selectedMonitorExam && (
+                <div className="space-y-1.5 pt-0.5">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div className="bg-neutral-50 dark:bg-[#232325] px-2.5 py-1.5 rounded-lg border border-neutral-200 dark:border-white/[0.08] flex items-center justify-between gap-1">
+                      <span className="text-[11px] text-neutral-500 dark:text-[#85858b]">Time</span>
+                      <span className="text-xs font-semibold text-neutral-900 dark:text-[#ededed] tabular-nums">
+                        {!selectedMonitorBatch ? '--:--' : formatTimer(examSecondsLeft, monitorBatchStatus)}
+                      </span>
+                    </div>
 
-                {monitorBatchStatus === 'CREATED' && (
-                  <>
+                    {selectedMonitorBatch ? (
+                      <button
+                        type="button"
+                        onClick={handleToggleFullscreenPolicy}
+                        title={fullscreenEnforced ? 'Disable fullscreen enforcement for this batch' : 'Enable fullscreen enforcement for this batch'}
+                        className={`px-2 py-1.5 rounded-lg font-medium text-[11px] flex items-center justify-center gap-1 transition-colors border whitespace-nowrap ${
+                          fullscreenEnforced
+                            ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50'
+                            : 'bg-neutral-100 dark:bg-[#232325] border-neutral-200 dark:border-white/[0.08] text-neutral-600 dark:text-[#a1a1a6] hover:bg-neutral-200 dark:hover:bg-[#2c2c2f]'
+                        }`}
+                      >
+                        <Maximize2 size={12} className="shrink-0" />
+                        <span>FS:</span>
+                        <span className={`px-1 rounded text-[10px] font-semibold ${
+                          fullscreenEnforced ? 'bg-blue-600 text-white' : 'bg-neutral-300 dark:bg-neutral-700 text-neutral-700 dark:text-neutral-200'
+                        }`}>
+                          {fullscreenEnforced ? 'ON' : 'OFF'}
+                        </span>
+                      </button>
+                    ) : (
+                      <div />
+                    )}
+                  </div>
+
+                  {monitorBatchStatus === 'DRAFT' && (
+                    <div className="px-2 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 text-[11px] font-medium text-center">
+                      Draft exam — publish before starting
+                    </div>
+                  )}
+
+                  {monitorBatchStatus === 'CREATED' && (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        onClick={triggerInitializeExam}
+                        disabled={isInitializingRun}
+                        className="bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-medium px-2 py-1.5 rounded-lg text-[11px] flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
+                      >
+                        {isInitializingRun ? <Loader2 size={12} className="animate-spin shrink-0" /> : <RotateCcw size={12} className="shrink-0" />}
+                        <span>{isInitializingRun ? 'Init...' : 'Initialize Exam'}</span>
+                      </button>
+                      <button
+                        onClick={handleStartExam}
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium px-2 py-1.5 rounded-lg text-[11px] flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
+                      >
+                        <Play size={12} strokeWidth={1.75} className="shrink-0" /> Start Exam
+                      </button>
+                    </div>
+                  )}
+
+                  {monitorBatchStatus === 'STARTED' && (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        onClick={handlePauseExam}
+                        className="bg-amber-500 hover:bg-amber-600 text-white font-medium px-2 py-1.5 rounded-lg text-[11px] flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
+                      >
+                        <Lock size={12} className="shrink-0" /> Pause Exam
+                      </button>
+                      <button
+                        onClick={handleStopExam}
+                        className="bg-red-600 hover:bg-red-700 text-white font-medium px-2 py-1.5 rounded-lg text-[11px] flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
+                      >
+                        <Square size={12} className="shrink-0" /> Stop Exam
+                      </button>
+                    </div>
+                  )}
+
+                  {monitorBatchStatus === 'PAUSED' && (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        onClick={handleResumeExam}
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium px-2 py-1.5 rounded-lg text-[11px] flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
+                      >
+                        <Play size={12} className="shrink-0" /> Resume Exam
+                      </button>
+                      <button
+                        onClick={handleStopExam}
+                        className="bg-red-600 hover:bg-red-700 text-white font-medium px-2 py-1.5 rounded-lg text-[11px] flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
+                      >
+                        <Square size={12} className="shrink-0" /> Stop Exam
+                      </button>
+                    </div>
+                  )}
+
+                  {monitorBatchStatus === 'ENDED' && (
                     <button
-                      onClick={triggerInitializeExam}
+                      onClick={triggerNewAttempt}
                       disabled={isInitializingRun}
-                      className="bg-primary-600 hover:bg-primary-700 disabled:opacity-60 text-white font-bold px-4 py-2.5 rounded-xl text-sm flex items-center gap-2 shadow-sm transition-all"
+                      className="w-full bg-neutral-800 dark:bg-[#232325] hover:bg-neutral-900 dark:hover:bg-[#2c2c2f] border border-neutral-700 dark:border-white/[0.12] disabled:opacity-60 text-white font-medium px-2.5 py-1.5 rounded-lg text-[11px] flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
                     >
-                      {isInitializingRun ? <Loader2 size={16} className="animate-spin" /> : <RotateCcw size={16} />}
-                      <span>{isInitializingRun ? 'Initializing...' : 'Initialize Exam'}</span>
+                      {isInitializingRun ? <Loader2 size={12} className="animate-spin text-blue-400 shrink-0" /> : <RotateCcw size={12} className="shrink-0" />}
+                      <span>{isInitializingRun ? 'Preparing...' : 'New Attempt / Retest'}</span>
                     </button>
-                    <button
-                      onClick={handleStartExam}
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium px-4 py-2 rounded-lg text-sm flex items-center gap-2 transition-colors duration-150"
-                    >
-                      <Play size={16} strokeWidth={1.75} /> Start Exam
-                    </button>
-                  </>
-                )}
-
-                {monitorBatchStatus === 'STARTED' && (
-                  <>
-                    <button
-                      onClick={handlePauseExam}
-                      className="bg-amber-500 hover:bg-amber-600 text-white font-bold px-4 py-2.5 rounded-xl text-sm flex items-center gap-2 shadow-sm transition-all"
-                    >
-                      <Lock size={16} /> Pause Exam
-                    </button>
-                    <button
-                      onClick={handleStopExam}
-                      className="bg-red-600 hover:bg-red-700 text-white font-bold px-4 py-2.5 rounded-xl text-sm flex items-center gap-2 shadow-sm transition-all"
-                    >
-                      <Square size={16} /> Stop Exam
-                    </button>
-                  </>
-                )}
-
-                {monitorBatchStatus === 'PAUSED' && (
-                  <>
-                    <button
-                      onClick={handleResumeExam}
-                      className="bg-green-600 hover:bg-green-700 text-white font-bold px-4 py-2.5 rounded-xl text-sm flex items-center gap-2 shadow-sm transition-all"
-                    >
-                      <Play size={16} /> Resume Exam
-                    </button>
-                    <button
-                      onClick={handleStopExam}
-                      className="bg-red-600 hover:bg-red-700 text-white font-bold px-4 py-2.5 rounded-xl text-sm flex items-center gap-2 shadow-sm transition-all"
-                    >
-                      <Square size={16} /> Stop Exam
-                    </button>
-                  </>
-                )}
-
-                {monitorBatchStatus === 'ENDED' && (
-                  <button
-                    onClick={triggerNewAttempt}
-                    disabled={isInitializingRun}
-                    className="bg-slate-800 dark:bg-slate-700 hover:bg-black dark:hover:bg-slate-600 disabled:opacity-60 text-white font-bold px-4 py-2.5 rounded-xl text-sm flex items-center gap-2 shadow-sm transition-all"
-                  >
-                    {isInitializingRun ? <Loader2 size={16} className="animate-spin text-primary-400" /> : <RotateCcw size={16} />}
-                    <span>{isInitializingRun ? 'Preparing New Attempt...' : 'New Attempt / Retest'}</span>
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Separate Global End All Examinations Bar */}
-          <div className="bg-red-50/70 dark:bg-red-950/20 px-4 py-2.5 rounded-xl border border-red-200/80 dark:border-red-900/60 flex flex-wrap items-center justify-between gap-3 shrink-0 transition-colors">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-red-100 dark:bg-red-900/50 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0 border border-red-200 dark:border-red-800">
-                <AlertTriangle size={16} />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-red-900 dark:text-red-300">Global Examination Control</p>
-                <p className="text-[11px] text-red-700/90 dark:text-red-400/90 truncate">
-                  Immediately stop and submit every currently running or paused examination across all batches.
-                </p>
-              </div>
+                  )}
+                </div>
+              )}
             </div>
 
-            <div className="flex items-center gap-2.5">
+            {/* Pinned Global Emergency Stop Control */}
+            <div className="bg-red-50/70 dark:bg-red-950/20 p-2 rounded-lg border border-red-200/80 dark:border-red-900/60 space-y-1 shrink-0">
+              <div className="flex items-center gap-1.5">
+                <AlertTriangle size={12} className="text-red-600 dark:text-red-400 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-red-900 dark:text-red-300 leading-tight">Global Emergency Control</p>
+                  <p className="hidden 2xl:block text-[10px] text-red-700/90 dark:text-red-400/90 leading-snug">
+                    Stop &amp; submit all active exams across batches.
+                  </p>
+                </div>
+              </div>
               {endAllFeedback && (
-                <span className="text-xs font-medium px-2.5 py-1 rounded-lg bg-white dark:bg-[#19191b] text-neutral-700 dark:text-[#ededed] border border-red-200 dark:border-red-800/70">
+                <div className="text-[10px] font-medium px-2 py-0.5 rounded bg-white dark:bg-[#19191b] text-neutral-700 dark:text-[#ededed] border border-red-200 dark:border-red-800/70 truncate">
                   {endAllFeedback}
-                </span>
+                </div>
               )}
               <button
                 type="button"
                 onClick={handleEndAllExams}
                 disabled={isEndingAllExams}
-                className="bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white font-medium px-4 py-2 rounded-lg text-xs flex items-center gap-1.5 transition-colors"
+                className="w-full bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white font-medium px-2.5 py-1.5 rounded-lg text-[11px] flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
               >
-                {isEndingAllExams ? <Loader2 size={14} className="animate-spin" /> : <Square size={14} />}
+                {isEndingAllExams ? <Loader2 size={12} className="animate-spin shrink-0" /> : <Square size={12} className="shrink-0" />}
                 <span>{isEndingAllExams ? 'Ending All...' : 'End All Examinations'}</span>
               </button>
             </div>
           </div>
 
-          {/* Student Live Monitor Section (Internally Scrollable) */}
-          <div className="bg-white dark:bg-[#19191b] rounded-xl border border-neutral-200 dark:border-white/[0.08] relative flex-1 min-h-0 flex flex-col overflow-hidden transition-colors">
+          {/* Right Pane: Full-Height Student Live Monitor */}
+          <div className="lg:col-span-8 xl:col-span-9 bg-white dark:bg-[#19191b] rounded-xl border border-neutral-200 dark:border-white/[0.08] relative flex flex-col lg:h-full min-h-0 overflow-hidden transition-colors">
             {isInitializingRun && (
               <div className="absolute inset-0 bg-white/85 dark:bg-[#19191b]/90 z-30 flex flex-col items-center justify-center gap-3">
-                <Loader2 size={40} className="animate-spin text-blue-600 dark:text-blue-400" />
+                <Loader2 size={38} className="animate-spin text-blue-600 dark:text-blue-400" />
                 <div className="text-center">
-                  <h4 className="text-base font-semibold text-neutral-900 dark:text-[#ededed]">Preparing Fresh Attempt...</h4>
+                  <h4 className="text-sm font-semibold text-neutral-900 dark:text-[#ededed]">Preparing Fresh Attempt...</h4>
                   <p className="text-xs text-neutral-500 dark:text-[#a1a1a6] mt-0.5">Generating student sessions &amp; shuffled question sets for {selectedMonitorBatch}</p>
                 </div>
               </div>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-neutral-200 dark:border-white/[0.08] shrink-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-neutral-200 dark:border-white/[0.08] shrink-0">
               <div className="min-w-0">
-                <h3 className="text-base font-semibold text-neutral-900 dark:text-[#ededed]">Student Live Monitor</h3>
-                <p className="text-[11px] text-neutral-500 dark:text-[#85858b] truncate">
-                  {selectedMonitorExam ? selectedMonitorExam.title : 'No exam selected'} • Batch: <span className="text-blue-600 dark:text-blue-400 font-medium">{selectedMonitorBatch || 'None Selected'}</span> • Status: <span className="font-medium text-neutral-700 dark:text-[#ededed]">{monitorBatchStatus}</span>
-                </p>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-semibold text-neutral-900 dark:text-[#ededed]">Student Live Monitor</h3>
+                  <span className="text-[11px] text-neutral-500 dark:text-[#85858b] truncate hidden sm:inline">
+                    • {selectedMonitorExam ? selectedMonitorExam.title : 'No exam'} • <span className="text-blue-600 dark:text-blue-400 font-medium">{selectedMonitorBatch || 'None'}</span> • <span className="font-medium text-neutral-700 dark:text-[#ededed]">{monitorBatchStatus}</span>
+                  </span>
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
@@ -2361,7 +2417,7 @@ export default function TeacherDashboard() {
               </div>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto p-4 max-h-[520px] lg:max-h-none">
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 max-h-[520px] lg:max-h-none">
             {!selectedMonitorBatch ? (
               <div className="p-10 text-center text-amber-800 dark:text-amber-300 bg-amber-50/60 dark:bg-amber-950/30 rounded-xl border border-dashed border-amber-200 dark:border-amber-800 text-sm font-medium">
                 Please select a <span className="underline">Target Batch</span> from the dropdown above to view and control examinees.
@@ -2500,90 +2556,90 @@ export default function TeacherDashboard() {
               </div>
             ) : (
               /* ================= CARD VIEW (DEFAULT) ================= */
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
                 {studentsSession.map((st) => {
-                  let statusBg = 'bg-slate-50/50 dark:bg-slate-800/40 border-slate-200 dark:border-white/[0.08]';
-                  let statusBadge = 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-300 border border-slate-300 dark:border-white/[0.08]';
+                  let statusBg = 'bg-neutral-50/70 dark:bg-[#232325]/50 border-neutral-200 dark:border-white/[0.08]';
+                  let statusBadge = 'bg-neutral-100 dark:bg-[#19191b] text-neutral-700 dark:text-[#a1a1a6] border border-neutral-200 dark:border-white/[0.08]';
 
                   if (st.status === 'LOGGED_IN') {
-                    statusBg = 'bg-blue-50/50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-800/80';
-                    statusBadge = 'bg-blue-100 dark:bg-blue-950/80 text-blue-800 dark:text-blue-300 border border-blue-300 dark:border-blue-700';
+                    statusBg = 'bg-blue-50/50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-800/70';
+                    statusBadge = 'bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-700';
                   } else if (st.status === 'EXAMINEE') {
-                    statusBg = 'bg-green-50/50 dark:bg-green-950/20 border-green-200 dark:border-green-800/80';
-                    statusBadge = 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700';
+                    statusBg = 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/70';
+                    statusBadge = 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700';
                   } else if (st.status === 'PAUSED') {
-                    statusBg = 'bg-amber-50/50 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700/80';
-                    statusBadge = 'bg-amber-100 dark:bg-amber-950/80 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700';
+                    statusBg = 'bg-amber-50/50 dark:bg-amber-950/25 border-amber-300 dark:border-amber-700/70';
+                    statusBadge = 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700';
                   } else if (st.status === 'COMPLETED') {
-                    statusBg = 'bg-purple-50/50 dark:bg-purple-950/20 border-purple-200 dark:border-purple-800/80';
-                    statusBadge = 'bg-purple-100 dark:bg-purple-950/80 text-purple-800 dark:text-purple-300 border border-purple-300 dark:border-purple-700';
+                    statusBg = 'bg-emerald-50/40 dark:bg-emerald-950/15 border-emerald-200/80 dark:border-emerald-800/60';
+                    statusBadge = 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700';
                   }
 
                   return (
-                    <div key={st.session_id ? `${st.student_id}-${st.session_id}` : st.student_id} className={`p-4 rounded-2xl border transition-all ${statusBg}`}>
-                      <div className="flex items-start justify-between mb-2">
-                        <div>
-                          <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">ID: {st.student_id}</span>
-                          <h4 className="font-extrabold text-slate-800 dark:text-white text-base leading-snug">{st.name}</h4>
-                          {st.batch && <span className="text-[10px] font-bold bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 px-2 py-0.5 rounded-full">{st.batch}</span>}
+                    <div key={st.session_id ? `${st.student_id}-${st.session_id}` : st.student_id} className={`p-3 rounded-xl border transition-colors ${statusBg}`}>
+                      <div className="flex items-start justify-between gap-2 mb-1.5">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-[11px] text-neutral-500 dark:text-[#85858b] tabular-nums">
+                            <span className="font-mono">ID: {st.student_id}</span>
+                            {st.batch && <span className="truncate text-[10px] px-1.5 py-0.2 rounded bg-neutral-200/70 dark:bg-[#19191b] text-neutral-600 dark:text-[#a1a1a6]">{st.batch}</span>}
+                          </div>
+                          <h4 className="font-semibold text-neutral-900 dark:text-[#ededed] text-sm leading-snug truncate mt-0.5">{st.name}</h4>
                         </div>
-                        <span className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full ${statusBadge}`}>
+                        <span className={`text-[10px] font-medium uppercase px-2 py-0.5 rounded-full shrink-0 ${statusBadge}`}>
                           {st.status || 'READY'}
                         </span>
                       </div>
 
                       {st.password_provided && (
-                        <div className="bg-white/80 dark:bg-[#232325] p-2 rounded-xl border border-slate-200/60 dark:border-white/[0.08] my-2 text-xs">
-                          <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase block">Password</span>
-                          <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{st.password_provided}</span>
+                        <div className="bg-white/80 dark:bg-[#19191b] px-2.5 py-1 rounded-lg border border-neutral-200/70 dark:border-white/[0.08] my-1.5 text-[11px] flex items-center justify-between gap-2">
+                          <span className="text-neutral-500 dark:text-[#85858b]">Password</span>
+                          <span className="font-mono font-medium text-neutral-800 dark:text-[#ededed] select-all">{st.password_provided}</span>
                         </div>
                       )}
 
-                      {/* Live Attended Questions Progress Card */}
-                      <div className="bg-white/80 dark:bg-[#232325] p-2.5 rounded-xl border border-slate-200/60 dark:border-white/[0.08] my-2 text-xs">
-                        <div className="flex items-center justify-between mb-1.5">
-                          <span className="text-[10px] font-semibold uppercase text-slate-400 dark:text-slate-500 tracking-wider flex items-center gap-1">
-                            <CheckCircle2 size={12} className={(st.attended_count || 0) > 0 ? 'text-primary-600 dark:text-primary-400' : 'text-slate-400'} />
-                            Attended Questions
+                      {/* Compact Attended Progress */}
+                      <div className="bg-white/80 dark:bg-[#19191b] p-2 rounded-lg border border-neutral-200/70 dark:border-white/[0.08] my-1.5 text-[11px]">
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="font-medium text-neutral-500 dark:text-[#85858b] flex items-center gap-1">
+                            <CheckCircle2 size={11} className={(st.attended_count || 0) > 0 ? 'text-blue-600 dark:text-blue-400' : 'text-neutral-400'} />
+                            Attended
                           </span>
-                          <span className="font-extrabold text-xs text-slate-700 dark:text-slate-200">
-                            <b className="text-primary-600 dark:text-primary-400 font-semibold">{st.attended_count || 0}</b>
-                            <span className="text-slate-400 dark:text-slate-500 font-bold"> / {st.total_questions || monitorExamTotalQuestions || 0} Qs</span>
+                          <span className="font-semibold text-neutral-800 dark:text-[#ededed] tabular-nums">
+                            <b className="text-blue-600 dark:text-blue-400 font-semibold">{st.attended_count || 0}</b>
+                            <span className="text-neutral-400 dark:text-[#85858b] font-normal"> / {st.total_questions || monitorExamTotalQuestions || 0}</span>
                           </span>
                         </div>
-                        <div className="w-full bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
+                        <div className="w-full bg-neutral-200 dark:bg-neutral-700 h-1 rounded-full overflow-hidden">
                           <div 
                             className={`h-full rounded-full transition-all duration-300 ${
-                              st.status === 'COMPLETED' ? 'bg-purple-600' : (st.attended_count || 0) === (st.total_questions || monitorExamTotalQuestions || 0) && (st.total_questions || monitorExamTotalQuestions || 0) > 0 ? 'bg-emerald-500' : 'bg-primary-600'
+                              st.status === 'COMPLETED' ? 'bg-emerald-600' : (st.attended_count || 0) === (st.total_questions || monitorExamTotalQuestions || 0) && (st.total_questions || monitorExamTotalQuestions || 0) > 0 ? 'bg-emerald-500' : 'bg-blue-600'
                             }`}
                             style={{ width: `${Math.min(100, Math.round(((st.attended_count || 0) / (st.total_questions || monitorExamTotalQuestions || 1)) * 100))}%` }}
                           />
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between mt-3 pt-2 border-t border-slate-200/50 dark:border-white/[0.08]/50 text-xs">
-                        <span className="font-bold text-slate-500 dark:text-slate-400">Violations: <b className="text-red-500">{st.tab_violation_count || 0}</b></span>
+                      <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-neutral-200/60 dark:border-white/[0.06] text-[11px]">
+                        <span className="font-medium text-neutral-500 dark:text-[#85858b] tabular-nums">Violations: <b className={(st.tab_violation_count || 0) > 0 ? 'text-red-500' : 'text-neutral-600 dark:text-[#a1a1a6]'}>{st.tab_violation_count || 0}</b></span>
                         
-                        <div className="flex items-center gap-1.5">
-                          {/* Pause Exam button for active examinee */}
+                        <div className="flex items-center gap-1">
                           {st.session_id && st.status === 'EXAMINEE' && (
                             <button
                               onClick={() => handlePauseStudent(st.session_id)}
                               title="Pause this student's examination"
-                              className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-white font-bold text-[11px] rounded-lg flex items-center gap-1 shadow-sm transition-colors"
+                              className="px-2 py-0.5 bg-amber-500 hover:bg-amber-600 text-white font-medium text-[11px] rounded flex items-center gap-1 transition-colors"
                             >
-                              <Lock size={12} /> Pause Exam
+                              <Lock size={11} /> Pause
                             </button>
                           )}
 
-                          {/* Resume Exam / Unlock button when paused */}
                           {st.session_id && st.status === 'PAUSED' && (
                             <button
                               onClick={() => handleUnpauseStudent(st.session_id)}
                               title="Unlock & resume student examination workspace"
-                              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-[11px] rounded-lg flex items-center gap-1 transition-colors"
+                              className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-[11px] rounded flex items-center gap-1 transition-colors"
                             >
-                              <Unlock size={12} /> Resume Exam
+                              <Unlock size={11} /> Resume
                             </button>
                           )}
 
@@ -2591,15 +2647,15 @@ export default function TeacherDashboard() {
                             <button
                               onClick={() => setStudentToEnd(st)}
                               title="End this student's examination"
-                              className="px-2.5 py-1 bg-red-50 dark:bg-red-950/50 hover:bg-red-100 dark:hover:bg-red-900/60 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800 font-medium text-[11px] rounded-lg flex items-center gap-1 transition-colors"
+                              className="px-2 py-0.5 bg-red-50 dark:bg-red-950/50 hover:bg-red-100 dark:hover:bg-red-900/60 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800 font-medium text-[11px] rounded flex items-center gap-1 transition-colors"
                             >
-                              <Square size={12} /> End Exam
+                              <Square size={11} /> End
                             </button>
                           )}
                           {!st.session_id && (
                             <button
                               onClick={() => triggerInitializeStudent(st.student_id)}
-                              className="px-2.5 py-1 bg-primary-600 hover:bg-primary-700 text-white font-bold text-[11px] rounded-lg shadow-sm"
+                              className="px-2.5 py-0.5 bg-blue-600 hover:bg-blue-700 text-white font-medium text-[11px] rounded transition-colors"
                             >
                               Init
                             </button>
@@ -3515,17 +3571,34 @@ export default function TeacherDashboard() {
             </div>
           ) : (
             /* Question & Section Builder Screen (Viewport-Locked Split Editor) */
-            <div className="flex flex-col flex-1 min-h-0 gap-3">
-              <div className="flex items-center justify-between bg-white dark:bg-[#19191b] px-4 py-2.5 rounded-xl border border-neutral-200 dark:border-white/[0.08] shrink-0 transition-colors">
-                <button
-                  onClick={() => setSelectedExamIdBuilder(null)}
-                  className="flex items-center gap-2 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-bold text-sm"
-                >
-                  <ArrowLeft size={18} /> Back to Exam Sets
-                </button>
+            <div className="flex flex-col flex-1 min-h-0 gap-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 bg-white dark:bg-[#19191b] px-4 py-2 rounded-xl border border-neutral-200 dark:border-white/[0.08] shrink-0 transition-colors">
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    onClick={() => setSelectedExamIdBuilder(null)}
+                    className="flex items-center gap-1.5 text-neutral-600 dark:text-[#a1a1a6] hover:text-neutral-900 dark:hover:text-[#ededed] font-medium text-xs sm:text-sm shrink-0"
+                  >
+                    <ArrowLeft size={16} /> Back to Exam Sets
+                  </button>
+                  <span className="text-neutral-300 dark:text-neutral-700 hidden sm:inline">|</span>
+                  <div className="hidden sm:flex items-center gap-1.5 text-xs tabular-nums">
+                    <span className="px-2 py-0.5 rounded-md bg-neutral-100 dark:bg-[#232325] text-neutral-700 dark:text-[#ededed] border border-neutral-200 dark:border-white/[0.08] font-medium">
+                      {totalAssignedSectionMarks} / {examFullMarks} M
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-md border font-medium ${
+                      examMarksLeftToAssign === 0
+                        ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800'
+                        : examMarksLeftToAssign > 0
+                          ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800'
+                          : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800'
+                    }`}>
+                      {examMarksLeftToAssign === 0 ? 'Fully Assigned' : examMarksLeftToAssign > 0 ? `${examMarksLeftToAssign} M Left` : `${Math.abs(examMarksLeftToAssign)} M Over`}
+                    </span>
+                  </div>
+                </div>
                 
                 {builderStatus && (
-                  <span className="text-xs font-bold text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-950/60 px-3 py-1 rounded-full border border-green-200 dark:border-green-800">
+                  <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-1 rounded-full border border-emerald-200 dark:border-emerald-800">
                     {builderStatus}
                   </span>
                 )}
@@ -3537,16 +3610,16 @@ export default function TeacherDashboard() {
                       if (exam) handleDownloadTeacherQuestionPaper(exam.exam_id, exam.title);
                     }}
                     disabled={downloadingExamId !== null}
-                    className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-60 text-slate-700 dark:text-slate-200 font-bold px-3.5 py-2 rounded-xl text-xs flex items-center gap-1.5 border border-slate-200 dark:border-white/[0.08] transition-all"
+                    className="bg-neutral-100 hover:bg-neutral-200 dark:bg-[#232325] dark:hover:bg-[#2c2c2f] disabled:opacity-60 text-neutral-700 dark:text-[#ededed] font-medium px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 border border-neutral-200 dark:border-white/[0.08] transition-colors"
                   >
                     {downloadingExamId === selectedExamIdBuilder ? (
                       <>
-                        <Loader2 size={14} className="animate-spin text-primary-600 dark:text-primary-400" />
+                        <Loader2 size={13} className="animate-spin text-blue-600 dark:text-blue-400" />
                         <span>Generating PDF...</span>
                       </>
                     ) : (
                       <>
-                        <Download size={14} />
+                        <Download size={13} />
                         <span>Download Question Set (PDF)</span>
                       </>
                     )}
@@ -3558,17 +3631,17 @@ export default function TeacherDashboard() {
                       <button
                         onClick={() => handlePublishExam(selectedExamIdBuilder!)}
                         disabled={isPublishing}
-                        className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 shadow-md shadow-emerald-600/30 transition-all cursor-pointer"
+                        className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-medium px-3.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
                         title="All marks and questions are assigned! Click to publish."
                       >
                         {isPublishing ? (
                           <>
-                            <Loader2 size={14} className="animate-spin text-white" />
+                            <Loader2 size={13} className="animate-spin text-white" />
                             <span>Publishing...</span>
                           </>
                         ) : (
                           <>
-                            <Send size={14} />
+                            <Send size={13} />
                             <span>Publish Exam</span>
                           </>
                         )}
@@ -3577,16 +3650,16 @@ export default function TeacherDashboard() {
                       <div className="relative group">
                         <button
                           disabled
-                          className="bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 cursor-not-allowed border border-slate-200 dark:border-white/[0.08]"
+                          className="bg-neutral-100 dark:bg-[#232325] text-neutral-400 dark:text-[#5c5c63] font-medium px-3.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 cursor-not-allowed border border-neutral-200 dark:border-white/[0.08]"
                         >
-                          <Send size={14} />
+                          <Send size={13} />
                           <span>Publish Exam</span>
                         </button>
-                        <div className="absolute right-0 top-full mt-2 hidden group-hover:block z-40 w-72 p-3 bg-slate-900 text-white text-xs font-semibold rounded-2xl shadow-xl border border-slate-700">
-                          <p className="font-extrabold text-amber-400 flex items-center gap-1.5 mb-1">
+                        <div className="absolute right-0 top-full mt-2 hidden group-hover:block z-40 w-72 p-3 bg-[#19191b] text-white text-xs rounded-xl shadow-xl border border-white/[0.12]">
+                          <p className="font-semibold text-amber-400 flex items-center gap-1.5 mb-1">
                             <AlertTriangle size={14} /> Cannot Publish Yet
                           </p>
-                          <p className="text-[11px] text-slate-300 leading-snug">
+                          <p className="text-[11px] text-neutral-300 leading-snug">
                             {publishBlockReason}
                           </p>
                         </div>
@@ -3594,146 +3667,117 @@ export default function TeacherDashboard() {
                     )
                   ) : currentBuilderExam?.status === 'CREATED' ? (
                     <div className="flex items-center gap-2">
-                      <span className="bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 text-xs font-semibold px-3 py-1.5 rounded-xl flex items-center gap-1.5">
-                        <CheckCircle2 size={14} className="text-emerald-600 dark:text-emerald-400" />
+                      <span className="bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-medium px-2.5 py-1 rounded-lg flex items-center gap-1.5">
+                        <CheckCircle2 size={13} className="text-emerald-600 dark:text-emerald-400" />
                         Published (Ready)
                       </span>
                       <button
                         onClick={() => handleUnpublishExam(selectedExamIdBuilder!)}
                         disabled={isPublishing}
-                        className="text-xs font-bold text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:underline px-1.5 py-1"
+                        className="text-xs font-medium text-neutral-500 hover:text-rose-600 dark:hover:text-rose-400 hover:underline px-1.5 py-1"
                         title="Revert back to draft if you need to modify sections/questions"
                       >
                         Revert to Draft
                       </button>
                     </div>
                   ) : (
-                    <span className="bg-primary-50 dark:bg-primary-950/80 text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-800 text-xs font-semibold px-3 py-1.5 rounded-xl flex items-center gap-1.5">
+                    <span className="bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-medium px-2.5 py-1 rounded-lg flex items-center gap-1.5">
                       Status: {currentBuilderExam?.status}
                     </span>
                   )}
                 </div>
               </div>
 
-              {/* Sections Bar (Compact Pinned Controls) */}
-              <div className="bg-white dark:bg-[#19191b] p-3.5 rounded-xl border border-neutral-200 dark:border-white/[0.08] shrink-0 transition-colors">
-                <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
-                  <div>
-                    <h4 className="text-sm font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Examination Sections</h4>
-                    {currentBuilderExam && (
-                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
-                        Exam Full Marks: <b className="text-slate-800 dark:text-slate-200">{examFullMarks} Marks</b>
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-bold px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-white/[0.08]">
-                      Assigned: <b className="text-slate-900 dark:text-white">{totalAssignedSectionMarks} M</b> / {examFullMarks} M
-                    </span>
-                    <span className={`text-xs font-extrabold px-3 py-1.5 rounded-xl border flex items-center gap-1.5 ${
-                      examMarksLeftToAssign === 0 
-                        ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800' 
-                        : examMarksLeftToAssign > 0 
-                          ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800' 
-                          : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800'
-                    }`}>
-                      Marks Left to Assign: <b>{examMarksLeftToAssign > 0 ? `${examMarksLeftToAssign} Marks` : examMarksLeftToAssign === 0 ? '0 Marks (Fully Assigned)' : `${Math.abs(examMarksLeftToAssign)} Marks Exceeded!`}</b>
-                    </span>
-                  </div>
-                </div>
-
-                {/* Fully Assigned & Ready to Publish Banner */}
+              {/* Compact Sections Toolbar */}
+              <div className="bg-white dark:bg-[#19191b] px-3.5 py-2 rounded-xl border border-neutral-200 dark:border-white/[0.08] shrink-0 transition-colors space-y-2">
                 {isFullyAssigned && currentBuilderExam?.status === 'DRAFT' && (
-                  <div className="mb-4 p-3.5 bg-emerald-50 dark:bg-emerald-950/30 rounded-xl border border-emerald-200 dark:border-emerald-900/60 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5 text-xs text-emerald-900 dark:text-emerald-200">
-                      <div className="w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-emerald-600 dark:text-[#4cc38a] flex items-center justify-center flex-shrink-0">
-                        <CheckCircle2 size={17} strokeWidth={1.75} />
-                      </div>
-                      <div>
-                        <p className="font-semibold text-sm text-emerald-900 dark:text-emerald-200">All marks allocated</p>
-                        <p className="text-xs text-emerald-700 dark:text-emerald-400">All {examFullMarks} marks and question sets are complete. Ready to publish for students.</p>
-                      </div>
+                  <div className="px-3 py-2 bg-emerald-50 dark:bg-emerald-950/30 rounded-lg border border-emerald-200 dark:border-emerald-900/60 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs text-emerald-900 dark:text-emerald-200">
+                      <CheckCircle2 size={15} className="text-emerald-600 dark:text-[#4cc38a] shrink-0" />
+                      <span>All {examFullMarks} marks and question sets are complete. Ready to publish for students.</span>
                     </div>
                     <button
                       onClick={() => handlePublishExam(selectedExamIdBuilder!)}
                       disabled={isPublishing}
-                      className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-medium px-3.5 py-2 rounded-lg text-xs flex items-center gap-1.5 transition-colors duration-150 flex-shrink-0 cursor-pointer"
+                      className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-medium px-3 py-1 rounded-md text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
-                      {isPublishing ? (
-                        <>
-                          <Loader2 size={14} className="animate-spin text-white" />
-                          <span>Publishing...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Send size={14} />
-                          <span>Publish Exam Now</span>
-                        </>
-                      )}
+                      <Send size={12} />
+                      <span>{isPublishing ? 'Publishing...' : 'Publish Exam Now'}</span>
                     </button>
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center gap-3 mb-6">
-                  {builderSections.map(sec => {
-                    const isActive = activeSectionId === sec.section_id;
-                    const totalQ = sec.total_questions_expected && sec.total_questions_expected > 0 
-                      ? sec.total_questions_expected 
-                      : (sec.questions?.length ? sec.questions.length : 1);
-                    const perQ = Math.round(((sec.section_marks || 20) / totalQ) * 100) / 100;
-                    const secQuestionsMarks = Math.round((sec.questions || []).reduce((sum, q) => sum + (Number(q.marks) || 0), 0) * 100) / 100;
-                    const secMarksLeft = Math.round(((Number(sec.section_marks) || 0) - secQuestionsMarks) * 100) / 100;
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-1 min-w-0 overflow-x-auto pb-0.5">
+                    <span className="text-[11px] font-semibold text-neutral-500 dark:text-[#85858b] uppercase tracking-wider shrink-0">Sections:</span>
+                    {builderSections.map(sec => {
+                      const isActive = activeSectionId === sec.section_id;
+                      const totalQ = sec.total_questions_expected && sec.total_questions_expected > 0 
+                        ? sec.total_questions_expected 
+                        : (sec.questions?.length ? sec.questions.length : 1);
+                      const perQ = Math.round(((sec.section_marks || 20) / totalQ) * 100) / 100;
+                      const secQuestionsMarks = Math.round((sec.questions || []).reduce((sum, q) => sum + (Number(q.marks) || 0), 0) * 100) / 100;
+                      const secMarksLeft = Math.round(((Number(sec.section_marks) || 0) - secQuestionsMarks) * 100) / 100;
 
-                    return (
-                      <div
-                        key={sec.section_id}
-                        onClick={() => setActiveSectionId(sec.section_id)}
-                        className={`px-4 py-2.5 rounded-2xl font-bold text-sm transition-all flex items-center gap-2 cursor-pointer select-none ${
-                          isActive
-                            ? 'bg-primary-600 text-white shadow-md'
-                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                        }`}
-                      >
-                        <span>{sec.title}</span>
-                        <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${isActive ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'}`}>
-                          {sec.questions ? sec.questions.length : 0}/{totalQ} Qs
-                        </span>
-                        <span className={`text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded ${isActive ? 'bg-primary-700 text-primary-100' : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}`}>
-                          {sec.section_type}
-                        </span>
-                        <span className={`text-[11px] font-bold ${isActive ? 'text-primary-100' : 'text-slate-500 dark:text-slate-400'}`}>
-                          ({sec.section_marks} M • {perQ} M/Q{secMarksLeft > 0 ? ` • ${secMarksLeft} M left` : ''})
-                        </span>
-
-                        {/* Edit Section Details Button */}
-                        <button
-                          type="button"
-                          onClick={(e) => handleOpenEditSection(sec, e)}
-                          title="Change Section Details & Marks Distribution"
-                          className={`p-1 rounded-lg transition-colors ml-1 ${
-                            isActive ? 'hover:bg-white/20 text-white' : 'hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300'
+                      return (
+                        <div
+                          key={sec.section_id}
+                          onClick={() => setActiveSectionId(sec.section_id)}
+                          className={`px-3 py-1.5 rounded-lg font-medium text-xs transition-colors flex items-center gap-2 cursor-pointer select-none shrink-0 border ${
+                            isActive
+                              ? 'bg-blue-600 text-white border-blue-600'
+                              : 'bg-neutral-100 dark:bg-[#232325] text-neutral-700 dark:text-[#ededed] border-neutral-200 dark:border-white/[0.08] hover:bg-neutral-200 dark:hover:bg-[#2c2c2f]'
                           }`}
                         >
-                          <Edit size={14} />
-                        </button>
+                          <span className="truncate max-w-[190px]">{sec.title}</span>
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded tabular-nums ${isActive ? 'bg-white/20 text-white' : 'bg-white dark:bg-[#19191b] text-neutral-600 dark:text-[#a1a1a6]'}`}>
+                            {sec.questions ? sec.questions.length : 0}/{totalQ}
+                          </span>
+                          <span className={`text-[10px] font-mono ${isActive ? 'text-blue-100' : 'text-neutral-500 dark:text-[#85858b]'}`}>
+                            {sec.section_type} • {sec.section_marks}M{secMarksLeft > 0 ? ` (${secMarksLeft} left)` : ''} • {perQ}/Q
+                          </span>
 
-                        {/* Delete Section Button */}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setConfirmDeleteSection(sec);
-                          }}
-                          title="Delete Section"
-                          className={`p-1 rounded-lg transition-colors ${
-                            isActive ? 'hover:bg-red-500 hover:text-white text-white/80' : 'hover:bg-red-100 dark:hover:bg-red-950/60 hover:text-red-600 text-slate-400'
-                          }`}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    );
-                  })}
+                          <button
+                            type="button"
+                            onClick={(e) => handleOpenEditSection(sec, e)}
+                            title="Change Section Details & Marks Distribution"
+                            className={`p-0.5 rounded transition-colors ${
+                              isActive ? 'hover:bg-white/20 text-white' : 'hover:bg-neutral-300 dark:hover:bg-neutral-700 text-neutral-500 dark:text-[#a1a1a6]'
+                            }`}
+                          >
+                            <Edit size={12} />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setConfirmDeleteSection(sec);
+                            }}
+                            title="Delete Section"
+                            className={`p-0.5 rounded transition-colors ${
+                              isActive ? 'hover:bg-red-500 hover:text-white text-white/80' : 'hover:bg-red-100 dark:hover:bg-red-950/60 hover:text-red-600 text-neutral-400'
+                            }`}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowAddSectionForm(prev => !prev)}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1 shrink-0 border transition-colors ${
+                      showAddSectionForm
+                        ? 'bg-neutral-200 dark:bg-[#2c2c2f] text-neutral-900 dark:text-[#ededed] border-neutral-300 dark:border-white/[0.15]'
+                        : 'bg-neutral-100 dark:bg-[#232325] hover:bg-neutral-200 dark:hover:bg-[#2c2c2f] text-blue-600 dark:text-blue-400 border-neutral-200 dark:border-white/[0.08]'
+                    }`}
+                  >
+                    <Plus size={13} />
+                    <span>{showAddSectionForm ? 'Hide' : 'Add Section'}</span>
+                  </button>
                 </div>
 
                 {/* Edit Section Details Modal */}
@@ -3968,8 +4012,9 @@ export default function TeacherDashboard() {
                   </div>
                 )}
 
-                {/* Add Section Form with Auto Even Marks Distribution */}
-                <form onSubmit={handleAddSection} className="flex flex-wrap items-center gap-3 pt-4 border-t border-slate-100 dark:border-white/[0.08]">
+                {/* Add Section Form (Collapsed by default when sections exist to save vertical editor space) */}
+                {(showAddSectionForm || builderSections.length === 0) && (
+                <form onSubmit={handleAddSection} className="flex flex-wrap items-center gap-2 pt-2 border-t border-neutral-200 dark:border-white/[0.08]">
                   <input
                     type="text"
                     required
@@ -4044,20 +4089,21 @@ export default function TeacherDashboard() {
 
                   <button
                     type="submit"
-                    className="px-4 py-2 bg-slate-800 dark:bg-slate-700 hover:bg-black dark:hover:bg-slate-600 text-white font-bold text-sm rounded-xl shadow-sm transition-colors"
+                    className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs rounded-lg transition-colors"
                   >
                     Add Section
                   </button>
                 </form>
+                )}
               </div>
 
-              {/* Question Editor (Independently Scrollable Left Form & Right List) */}
+              {/* Question Editor (Independently Scrollable Left Form & Right List with Pinned Headers) */}
               {activeSectionId && (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1 min-h-0">
                   {/* Create / Edit Question Form */}
-                  <div className="bg-white dark:bg-[#19191b] p-4 sm:p-5 rounded-xl border border-neutral-200 dark:border-white/[0.08] flex flex-col lg:h-full min-h-0 overflow-y-auto transition-colors">
-                    <div className="flex items-center justify-between mb-4">
-                      <h4 className="text-base font-semibold text-slate-800 dark:text-white">
+                  <div className="bg-white dark:bg-[#19191b] p-4 rounded-xl border border-neutral-200 dark:border-white/[0.08] flex flex-col lg:h-full min-h-0 overflow-hidden transition-colors">
+                    <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-neutral-200 dark:border-white/[0.08] shrink-0">
+                      <h4 className="text-sm sm:text-base font-semibold text-neutral-900 dark:text-[#ededed]">
                         {editingQuestionId ? 'Edit Question' : 'Add Question to Section'}
                       </h4>
                       {(() => {
@@ -4070,33 +4116,70 @@ export default function TeacherDashboard() {
                         const secMarksLeft = Math.round(((Number(sec?.section_marks) || 0) - secQuestionsMarks) * 100) / 100;
 
                         return (
-                          <div className="flex items-center gap-2 flex-wrap justify-end">
-                            <span className="text-xs font-bold bg-primary-50 dark:bg-primary-950/60 text-primary-700 dark:text-primary-400 px-3 py-1 rounded-full border border-primary-100 dark:border-primary-900/60">
-                              Auto Marks: <b>{autoPerQ} M</b>/question
+                          <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                            <span className="text-[11px] font-medium bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400 px-2.5 py-0.5 rounded-md border border-blue-200 dark:border-blue-900/60 tabular-nums">
+                              {autoPerQ} M/Q
                             </span>
-                            <span className={`text-xs font-extrabold px-3 py-1 rounded-full border ${
+                            <span className={`text-[11px] font-medium px-2.5 py-0.5 rounded-md border tabular-nums ${
                               secMarksLeft === 0 
                                 ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800' 
                                 : secMarksLeft > 0 
                                   ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800' 
                                   : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800'
                             }`}>
-                              Marks Left to Assign: <b>{secMarksLeft > 0 ? `${secMarksLeft} Marks` : secMarksLeft === 0 ? '0 Marks (Section Full)' : `${Math.abs(secMarksLeft)} Marks Exceeded!`}</b>
+                              {secMarksLeft > 0 ? `${secMarksLeft} M Left` : secMarksLeft === 0 ? 'Section Full' : `${Math.abs(secMarksLeft)} M Over!`}
                             </span>
                           </div>
                         );
                       })()}
                     </div>
 
-                    <form onSubmit={handleSaveQuestion} className="space-y-4">
+                    <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+                    <form onSubmit={handleSaveQuestion} className="space-y-3.5">
                       <div>
-                        <div className="flex items-center justify-between mb-1">
-                          <label className="block text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Question Text (English)</label>
-                          {builderSections.find(s => s.section_id === activeSectionId)?.section_type === 'FITB' && (
-                            <span className="text-[11px] font-bold text-primary-600 dark:text-primary-400">
-                              Use <code className="bg-primary-50 dark:bg-primary-950/60 px-1 py-0.5 rounded font-mono">____</code> (4 underscores) for blanks
-                            </span>
-                          )}
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                          <label className="block text-xs font-semibold text-neutral-500 dark:text-[#a1a1a6] uppercase tracking-wider">Question Text (English)</label>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setQuestionForm(prev => ({
+                                  ...prev,
+                                  snippet_lang: prev.snippet_lang === 'html' ? 'none' : 'html'
+                                }))
+                              }
+                              className={`px-2 py-0.5 rounded border text-[11px] font-medium transition-colors ${
+                                questionForm.snippet_lang === 'html'
+                                  ? 'bg-blue-600 text-white border-blue-600'
+                                  : 'bg-neutral-100 dark:bg-[#232325] hover:bg-neutral-200 dark:hover:bg-[#2c2c2f] border-neutral-200 dark:border-white/[0.08] text-blue-600 dark:text-blue-400'
+                              }`}
+                              title="Toggle inner HTML code snippet input box"
+                            >
+                              {questionForm.snippet_lang === 'html' ? 'HTML Snippet On' : '+ HTML Snippet'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setQuestionForm(prev => ({
+                                  ...prev,
+                                  snippet_lang: prev.snippet_lang === 'python' ? 'none' : 'python'
+                                }))
+                              }
+                              className={`px-2 py-0.5 rounded border text-[11px] font-medium transition-colors ${
+                                questionForm.snippet_lang === 'python'
+                                  ? 'bg-emerald-600 text-white border-emerald-600'
+                                  : 'bg-neutral-100 dark:bg-[#232325] hover:bg-neutral-200 dark:hover:bg-[#2c2c2f] border-neutral-200 dark:border-white/[0.08] text-emerald-600 dark:text-emerald-400'
+                              }`}
+                              title="Toggle inner Python code snippet input box"
+                            >
+                              {questionForm.snippet_lang === 'python' ? 'Python Snippet On' : '+ Python Snippet'}
+                            </button>
+                            {builderSections.find(s => s.section_id === activeSectionId)?.section_type === 'FITB' && (
+                              <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 ml-1">
+                                Use <code className="bg-blue-50 dark:bg-blue-950/60 px-1 py-0.5 rounded font-mono">____</code> for blanks
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <textarea
                           required
@@ -4105,8 +4188,8 @@ export default function TeacherDashboard() {
                           onChange={(e) => setQuestionForm({ ...questionForm, text_en: e.target.value })}
                           placeholder={
                             builderSections.find(s => s.section_id === activeSectionId)?.section_type === 'FITB'
-                              ? "e.g. Code placed inside an if-then block executes only when condition is ____."
-                              : "e.g. Which keyword is used to inherit a class in Java?"
+                              ? "e.g. Complete the blank in the sentence or code below using ____."
+                              : "e.g. Which tag makes the heading appear largest?"
                           }
                           className="w-full px-3.5 py-2 bg-slate-50 dark:bg-[#232325] border border-slate-200 dark:border-white/[0.08] text-slate-900 dark:text-white rounded-xl text-sm font-medium focus:ring-2 focus:ring-primary-500"
                         />
@@ -4126,6 +4209,64 @@ export default function TeacherDashboard() {
                           className="w-full px-3.5 py-2 bg-slate-50 dark:bg-[#232325] border border-slate-200 dark:border-white/[0.08] text-slate-900 dark:text-white rounded-xl text-sm font-medium focus:ring-2 focus:ring-primary-500"
                         />
                       </div>
+
+                      {/* Optional Inner Code Snippet Input Box (Works for MCQ, FITB, TF, MATCH) */}
+                      {questionForm.snippet_lang !== 'none' && (
+                        <div className="rounded-xl overflow-hidden border border-neutral-700 bg-[#1e1e1e]">
+                          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-[#252526] border-b border-white/[0.08]">
+                            <div className="flex items-center gap-2">
+                              <div className="flex gap-1.5">
+                                <span className="w-2.5 h-2.5 rounded-full bg-[#ff5f56]" />
+                                <span className="w-2.5 h-2.5 rounded-full bg-[#ffbd2e]" />
+                                <span className="w-2.5 h-2.5 rounded-full bg-[#27c93f]" />
+                              </div>
+                              <span className="text-[11px] font-semibold text-[#cccccc] uppercase tracking-wider">
+                                {questionForm.snippet_lang} Snippet
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              {builderSections.find(s => s.section_id === activeSectionId)?.section_type === 'FITB' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setQuestionForm(prev => ({
+                                      ...prev,
+                                      snippet_code: `${prev.snippet_code}____`
+                                    }))
+                                  }
+                                  className="px-2 py-0.5 rounded bg-[#2d2d30] hover:bg-[#3e3e42] text-[#9cdcfe] border border-white/[0.08] text-[11px] font-mono"
+                                  title="Insert a ____ blank inside code snippet"
+                                >
+                                  + Insert ____
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setQuestionForm(prev => ({ ...prev, snippet_lang: 'none', snippet_code: '' }))}
+                                className="px-2 py-0.5 rounded bg-[#2d2d30] hover:bg-red-900/50 text-[#a1a1a6] hover:text-red-300 border border-white/[0.08] text-[11px]"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+                          <textarea
+                            rows={4}
+                            value={questionForm.snippet_code}
+                            onChange={(e) => setQuestionForm(prev => ({ ...prev, snippet_code: e.target.value }))}
+                            placeholder={
+                              questionForm.snippet_lang === 'html'
+                                ? builderSections.find(s => s.section_id === activeSectionId)?.section_type === 'FITB'
+                                  ? '<h1 style="____: lightpink;">Hello</h1>'
+                                  : '<p style="color: blue;">Hello World</p>'
+                                : builderSections.find(s => s.section_id === activeSectionId)?.section_type === 'FITB'
+                                  ? 'if num % 2 == ____:\n    print("Even")'
+                                  : 'x = 10\nprint(x)'
+                            }
+                            className="w-full px-3.5 py-2.5 bg-[#1e1e1e] text-[#d4d4d4] placeholder:text-[#6b7280] font-mono text-xs sm:text-sm leading-relaxed focus:outline-none resize-y"
+                            style={{ fontFamily: "'JetBrains Mono', 'Fira Code', Consolas, Menlo, monospace" }}
+                          />
+                        </div>
+                      )}
 
                       {/* Options rendering by section type */}
                       {(() => {
@@ -4446,7 +4587,7 @@ export default function TeacherDashboard() {
                               onClick={() => {
                                 setEditingQuestionId(null);
                                 setQuestionForm({
-                                  text_en: '', text_bn: '', options: ['', '', '', ''], correct_answer: '', marks: 1, fitb_blanks: [''], fitb_extras: [], match_pairs: [{ left: '', right: '' }, { left: '', right: '' }]
+                                  text_en: '', text_bn: '', snippet_lang: 'none', snippet_code: '', options: ['', '', '', ''], correct_answer: '', marks: 1, fitb_blanks: [''], fitb_extras: [], match_pairs: [{ left: '', right: '' }, { left: '', right: '' }]
                                 });
                               }}
                               className="flex-1 px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold rounded-xl text-sm transition-colors"
@@ -4463,6 +4604,60 @@ export default function TeacherDashboard() {
                         </button>
                       </div>
                     </form>
+
+                    {/* Exam Creation Only: HTML & Python Code Snippet Instructions with Examples */}
+                    <div className="mt-5 pt-4 border-t border-neutral-200 dark:border-white/[0.08] space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-neutral-800 dark:text-[#ededed]">
+                          <Code2 size={15} className="text-blue-600 dark:text-blue-400" />
+                          <span>Code Snippet Instructions (HTML &amp; Python)</span>
+                        </div>
+                        <span className="text-[11px] text-neutral-500 dark:text-[#85858b]">
+                          VS Code Dark+ highlighting
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-neutral-600 dark:text-[#a1a1a6] leading-relaxed">
+                        Click <strong className="font-medium text-neutral-900 dark:text-[#ededed]">+ HTML Snippet</strong> or <strong className="font-medium text-neutral-900 dark:text-[#ededed]">+ Python Snippet</strong> above to open an inner VS Code Dark+ snippet editor for any question type (including <strong className="font-medium text-neutral-900 dark:text-[#ededed]">FITB</strong> with <code className="font-mono text-[11px] bg-neutral-100 dark:bg-[#232325] px-1 py-0.5 rounded border border-neutral-200 dark:border-white/[0.08]">____</code> blanks inside code or prose). Wrap inline tags like <code className="font-mono text-[11px] bg-neutral-100 dark:bg-[#232325] px-1.5 py-0.5 rounded border border-neutral-200 dark:border-white/[0.08]">`&lt;p&gt;`</code> or <code className="font-mono text-[11px] bg-neutral-100 dark:bg-[#232325] px-1.5 py-0.5 rounded border border-neutral-200 dark:border-white/[0.08]">`print()`</code> in single backticks, and keep answers out of question stems.
+                      </p>
+
+                      <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+                        {/* HTML Snippet Example */}
+                        <div className="p-3 rounded-lg bg-neutral-50 dark:bg-[#141415] border border-neutral-200 dark:border-white/[0.08] space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400">HTML Example (Code Block + Option Tag)</span>
+                          </div>
+                          <pre className="p-2.5 rounded-md bg-[#1e1e1e] text-[#d4d4d4] font-mono text-[11px] leading-relaxed overflow-x-auto border border-white/[0.08]">
+{`What change appears on screen?
+\`\`\`html
+<p style="color: blue;">Hello!</p>
+\`\`\``}
+                          </pre>
+                          <p className="text-[11px] text-neutral-500 dark:text-[#85858b]">
+                            Pure HTML options like <code className="font-mono bg-[#1e1e1e] text-[#9cdcfe] px-1.5 py-0.5 rounded">&lt;h1 style="background-color: lightpink;"&gt;Hi&lt;/h1&gt;</code> also auto-highlight in VS Code colors.
+                          </p>
+                        </div>
+
+                        {/* Python Snippet Example */}
+                        <div className="p-3 rounded-lg bg-neutral-50 dark:bg-[#141415] border border-neutral-200 dark:border-white/[0.08] space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">Python Example (Code Block + Inline)</span>
+                          </div>
+                          <pre className="p-2.5 rounded-md bg-[#1e1e1e] text-[#d4d4d4] font-mono text-[11px] leading-relaxed overflow-x-auto border border-white/[0.08]">
+{`What is the output?
+\`\`\`python
+n = 5
+if n > 0:
+    print("Positive")
+\`\`\``}
+                          </pre>
+                          <p className="text-[11px] text-neutral-500 dark:text-[#85858b]">
+                            Use the same <code className="font-mono bg-neutral-200/70 dark:bg-[#232325] px-1 rounded">```python</code> block in Bengali text if translating instructions around code.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                    </div>
                   </div>
 
                   {/* Section Questions List */}
@@ -4479,9 +4674,10 @@ export default function TeacherDashboard() {
                         ?.questions?.map((q, qIdx) => (
                           <div key={q.question_id} className="p-4 rounded-2xl border border-neutral-200 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#232325] hover:border-primary-300 dark:hover:border-slate-700 transition-all">
                             <div className="flex items-start justify-between gap-2 mb-2">
-                              <span className="font-extrabold text-slate-800 dark:text-slate-100 text-sm leading-snug">
-                                <span className="text-primary-600 dark:text-primary-400 mr-1.5">Q{qIdx + 1}.</span> {q.question_text_en}
-                              </span>
+                              <div className="flex-1 min-w-0">
+                                <span className="text-xs font-semibold text-blue-600 dark:text-blue-400">Q{qIdx + 1}.</span>
+                                <QuestionTextRenderer text={q.question_text_en} textSize="text-sm" compact />
+                              </div>
                               <div className="flex items-center gap-1 flex-shrink-0">
                                 <button
                                   type="button"
@@ -4502,7 +4698,7 @@ export default function TeacherDashboard() {
                               </div>
                             </div>
                             {q.question_text_bn && (
-                              <p className="text-xs text-slate-500 dark:text-slate-400 mb-2 font-medium">{q.question_text_bn}</p>
+                              <QuestionTextRenderer text={q.question_text_bn} textSize="text-xs" compact className="opacity-85 mb-2" />
                             )}
                             <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-200/60 dark:border-white/[0.06] text-xs">
                               <span className="text-emerald-800 dark:text-emerald-300 font-bold bg-emerald-100/80 dark:bg-emerald-950/70 px-2.5 py-0.5 rounded-full border border-emerald-300 dark:border-emerald-800">
@@ -5338,14 +5534,11 @@ export default function TeacherDashboard() {
                   return (
                     <div key={qa.question_id} className="p-4 rounded-2xl border border-slate-100 dark:border-white/[0.08] bg-slate-50/60 dark:bg-[#232325] break-words">
                       <div className="flex items-start justify-between gap-3 mb-2">
-                        <div className="flex-1 space-y-0.5">
-                          <span className="font-extrabold text-slate-800 dark:text-white text-sm leading-relaxed block break-words">
-                            {idx + 1}. {qa.question_text_en}
-                          </span>
+                        <div className="flex-1 space-y-1 min-w-0">
+                          <span className="text-xs font-semibold text-blue-600 dark:text-blue-400">Question {idx + 1}</span>
+                          <QuestionTextRenderer text={qa.question_text_en} textSize="text-sm" compact />
                           {qa.question_text_bn && (
-                            <span className="font-bold text-slate-600 dark:text-slate-300 text-xs leading-relaxed block break-words">
-                              {qa.question_text_bn}
-                            </span>
+                            <QuestionTextRenderer text={qa.question_text_bn} textSize="text-xs" compact className="opacity-85" />
                           )}
                         </div>
                         <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full flex-shrink-0 ${
